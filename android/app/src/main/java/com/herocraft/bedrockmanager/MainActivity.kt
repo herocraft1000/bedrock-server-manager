@@ -7,10 +7,13 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.RectangleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -38,6 +41,10 @@ private val Navy = Color(0xFF0B1220)
 private val Panel = Color(0xFF151F31)
 private val Gold = Color(0xFFD6AD55)
 private val Muted = Color(0xFF9AA8BC)
+private val BlockShadow = Color(0xFF050A12)
+private val BlockEdge = Color(0xFF34465A)
+private val Emerald = Color(0xFF39B96B)
+private val PixelGold = Color(0xFFE8B94F)
 private val Http = OkHttpClient()
 
 class MainActivity : ComponentActivity() {
@@ -150,17 +157,17 @@ private fun BedrockManagerApp() {
             Text("Server Manager", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Text("Full control for your Bedrock world", color = Muted, fontSize = 14.sp)
 
-            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+            PixelPanel {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("HOST CONNECTION", color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(if (connected) "CONNECTED" else "OFFLINE", color = if (connected) Color(0xFF80D6A5) else Muted, fontSize = 11.sp)
                     }
-                    OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Agent URL (private HTTPS address)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(token, { token = it }, label = { Text("Agent access token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Agent URL (private HTTPS address)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(token, { token = it }, label = { Text("Agent access token") }, singleLine = true, shape = RectangleShape, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { store.save("url", baseUrl.trim()); store.save("token", token); message = "Connection details saved securely on this device." }, modifier = Modifier.weight(1f)) { Text("Save securely") }
-                        OutlinedButton(onClick = { call("/health") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Test") }
+                        PixelButton(onClick = { store.save("url", baseUrl.trim()); store.save("token", token); message = "Connection details saved securely on this device." }, modifier = Modifier.weight(1f)) { Text("Save securely") }
+                        PixelButton(outlined = true, onClick = { call("/health") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Test") }
                     }
                 }
             }
@@ -171,7 +178,7 @@ private fun BedrockManagerApp() {
                     Text(serverState, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { call("/server/start", "POST") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Start") }
-                        Button(onClick = { showStopConfirm = true }, modifier = Modifier.weight(1f), enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF743D42))) { Text("Stop") }
+                        Button(onClick = { showStopConfirm = true }, modifier = Modifier.weight(1f), enabled = !busy, containerColor = Color(0xFF743D42)) { Text("Stop") }
                         OutlinedButton(onClick = { call("/server/restart", "POST") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Restart") }
                     }
                     OutlinedButton(onClick = {
@@ -230,7 +237,7 @@ private fun BedrockManagerApp() {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Text("MINECRAFT CONSOLE", color = Gold, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(command, { command = it }, label = { Text("Minecraft command (without /)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(command, { command = it }, label = { Text("Minecraft command (without /)") }, shape = RectangleShape, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Button(onClick = {
                         val payload = JSONObject().put("command", command).toString()
                         call("/command", "POST", payload) { ok, result ->
@@ -242,7 +249,7 @@ private fun BedrockManagerApp() {
                             if (ok) consoleText = try { JSONObject(result).getJSONArray("lines").let { arr -> (0 until arr.length()).joinToString("\n") { arr.getString(it) } } } catch (_: Exception) { result }
                         }
                     }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text("Refresh server logs") }
-                    Text(consoleText.ifBlank { "Console output will appear here." }, color = Muted, fontSize = 11.sp)
+                    PixelConsole(consoleText.ifBlank { "Console output will appear here." })
                 }
             }
 
@@ -263,6 +270,74 @@ private fun BedrockManagerApp() {
         )
     }
 }
+
+
+@Composable
+private fun PixelPanel(content: @Composable BoxScope.() -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 5.dp)) {
+        Box(Modifier.matchParentSize().padding(top = 5.dp).background(BlockShadow, RectangleShape))
+        Box(
+            Modifier.fillMaxWidth().border(BorderStroke(1.dp, BlockEdge), RectangleShape)
+                .background(Panel, RectangleShape).padding(14.dp)
+        ) { content() }
+        Box(Modifier.align(Alignment.TopStart).height(3.dp).width(34.dp).background(PixelGold))
+        Box(Modifier.align(Alignment.TopEnd).height(3.dp).width(18.dp).background(Emerald))
+    }
+}
+
+@Composable
+private fun PixelButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    outlined: Boolean = false,
+    containerColor: Color? = null,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    val face = containerColor ?: if (outlined) Color(0xFF111B29) else Color(0xFF267A4B)
+    val edge = when {
+        containerColor != null -> Color(0xFF9C5555)
+        outlined -> BlockEdge
+        else -> Color(0xFF55D889)
+    }
+    Box(modifier = modifier.heightIn(min = 42.dp)) {
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(5.dp).background(BlockShadow))
+        Surface(
+            onClick = onClick, enabled = enabled,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 5.dp),
+            shape = RectangleShape,
+            color = if (enabled) face else Color(0xFF293341),
+            contentColor = Color.White,
+            border = BorderStroke(1.dp, edge)
+        ) {
+            Row(
+                Modifier.defaultMinSize(minHeight = 37.dp).padding(contentPadding),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+private fun PixelConsole(value: String) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 90.dp, max = 210.dp)
+            .border(BorderStroke(2.dp, BlockEdge), RectangleShape)
+            .background(Color(0xFF050B12), RectangleShape).padding(11.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Box(Modifier.size(7.dp).background(Emerald, RectangleShape))
+                Text("LIVE TERMINAL", color = Emerald, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(value, color = Color(0xFFB8D7C4), fontSize = 11.sp, lineHeight = 16.sp)
+        }
+    }
+}
+
 
 private fun modeCommand(mode: String) = "gamemode ${mode.lowercase()} @a"
 
