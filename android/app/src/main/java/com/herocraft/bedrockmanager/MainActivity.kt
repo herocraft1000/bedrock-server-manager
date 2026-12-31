@@ -166,7 +166,7 @@ private fun BedrockManagerApp() {
                     OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Agent URL (private HTTPS address)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(token, { token = it }, label = { Text("Agent access token") }, singleLine = true, shape = RectangleShape, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PixelPixelButton(onClick = { store.save("url", baseUrl.trim()); store.save("token", token); message = "Connection details saved securely on this device." }, modifier = Modifier.weight(1f)) { Text("Save securely") }
+                        PixelButton(onClick = { store.save("url", baseUrl.trim()); store.save("token", token); message = "Connection details saved securely on this device." }, modifier = Modifier.weight(1f)) { Text("Save securely") }
                         PixelButton(outlined = true, onClick = { call("/health") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Test") }
                     }
                 }
@@ -179,9 +179,9 @@ private fun BedrockManagerApp() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PixelButton(onClick = { call("/server/start", "POST") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Start") }
                         PixelButton(onClick = { showStopConfirm = true }, modifier = Modifier.weight(1f), enabled = !busy, containerColor = Color(0xFF743D42)) { Text("Stop") }
-                        OutlinedPixelButton(onClick = { call("/server/restart", "POST") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Restart") }
+                        PixelButton(outlined = true, onClick = { call("/server/restart", "POST") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Restart") }
                     }
-                    OutlinedPixelButton(onClick = {
+                    PixelButton(outlined = true, onClick = {
                         call("/status") { ok, result ->
                             if (ok) serverState = if (JSONObject(result).optBoolean("running")) "SERVER ONLINE" else "SERVER OFFLINE"
                         }
@@ -194,18 +194,18 @@ private fun BedrockManagerApp() {
                     Text("GAME MODE", color = Gold, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Survival", "Creative").forEach { mode ->
-                            OutlinedPixelButton(onClick = { sendMcCommand(modeCommand(mode), ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text(mode) }
+                            PixelButton(outlined = true, onClick = { sendMcCommand(modeCommand(mode), ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text(mode) }
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Adventure", "Spectator").forEach { mode ->
-                            OutlinedPixelButton(onClick = { sendMcCommand(modeCommand(mode), ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text(mode) }
+                            PixelButton(outlined = true, onClick = { sendMcCommand(modeCommand(mode), ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text(mode) }
                         }
                     }
                     Text("DIFFICULTY", color = Muted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("Peaceful", "Easy", "Normal", "Hard").forEach { level ->
-                            OutlinedPixelButton(onClick = { sendMcCommand("difficulty ${level.lowercase()}", ::call) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp), enabled = !busy) { Text(level, fontSize = 10.sp) }
+                            PixelButton(outlined = true, onClick = { sendMcCommand("difficulty ${level.lowercase()}", ::call) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 4.dp), enabled = !busy) { Text(level, fontSize = 10.sp) }
                         }
                     }
                 }
@@ -217,19 +217,19 @@ private fun BedrockManagerApp() {
                     Text("Time", color = Muted, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Day" to "time set day", "Noon" to "time set noon", "Night" to "time set night").forEach { (label, cmd) ->
-                            OutlinedPixelButton(onClick = { sendMcCommand(cmd, ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text(label) }
+                            PixelButton(outlined = true, onClick = { sendMcCommand(cmd, ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text(label) }
                         }
                     }
                     Text("Weather", color = Muted, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf("Clear" to "weather clear", "Rain" to "weather rain", "Thunder" to "weather thunder").forEach { (label, cmd) ->
-                            OutlinedPixelButton(onClick = { sendMcCommand(cmd, ::call) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp), enabled = !busy) { Text(label, fontSize = 11.sp) }
+                            PixelButton(outlined = true, onClick = { sendMcCommand(cmd, ::call) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 5.dp), enabled = !busy) { Text(label, fontSize = 11.sp) }
                         }
                     }
                     Text("Quick gamerules", color = Muted, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedPixelButton(onClick = { sendMcCommand("gamerule keepinventory true", ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Keep inventory ON") }
-                        OutlinedPixelButton(onClick = { sendMcCommand("gamerule keepinventory false", ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Keep inventory OFF") }
+                        PixelButton(outlined = true, onClick = { sendMcCommand("gamerule keepinventory true", ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Keep inventory ON") }
+                        PixelButton(outlined = true, onClick = { sendMcCommand("gamerule keepinventory false", ::call) }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Keep inventory OFF") }
                     }
                 }
             }
@@ -244,7 +244,7 @@ private fun BedrockManagerApp() {
                             if (ok) { consoleText = "$ ${command}\n${result}\n" + consoleText; command = "" }
                         }
                     }, modifier = Modifier.fillMaxWidth(), enabled = !busy && command.isNotBlank()) { Text("Send command") }
-                    OutlinedPixelButton(onClick = {
+                    PixelButton(outlined = true, onClick = {
                         call("/logs?lines=80") { ok, result ->
                             if (ok) consoleText = try { JSONObject(result).getJSONArray("lines").let { arr -> (0 until arr.length()).joinToString("\n") { arr.getString(it) } } } catch (_: Exception) { result }
                         }
@@ -264,9 +264,9 @@ private fun BedrockManagerApp() {
             title = { Text("Stop Minecraft Server?") },
             text = { Text("The manager will send the safe stop command and wait for the world to save.") },
             confirmButton = {
-                TextPixelButton(onClick = { showStopConfirm = false; call("/server/stop", "POST") }) { Text("Stop server") }
+                PixelButton(outlined = true, onClick = { showStopConfirm = false; call("/server/stop", "POST") }) { Text("Stop server") }
             },
-            dismissButton = { TextPixelButton(onClick = { showStopConfirm = false }) { Text("Cancel") } }
+            dismissButton = { PixelButton(outlined = true, onClick = { showStopConfirm = false }) { Text("Cancel") } }
         )
     }
 }
