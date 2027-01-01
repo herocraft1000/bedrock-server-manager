@@ -1,6 +1,8 @@
 package com.herocraft.bedrockmanager
 
 import android.os.Bundle
+import android.app.DownloadManager
+import android.os.Environment
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -83,6 +85,17 @@ class MainActivity : ComponentActivity() {
                 Handler(Looper.getMainLooper()).post { callback(false, e.message ?: "Connection failed") }
             }
         }.start()
+    }
+
+    fun download(baseUrl: String, token: String, path: String, fileName: String): Long {
+        val request = DownloadManager.Request(Uri.parse(baseUrl.trim().trimEnd('/') + path))
+            .addRequestHeader("Authorization", "Bearer $token")
+            .setTitle(fileName)
+            .setDescription("Downloading Minecraft world backup")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+        val manager = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        return manager.enqueue(request)
     }
 
     fun upload(baseUrl: String, token: String, path: String, uri: Uri, callback: (Boolean, String) -> Unit) {
@@ -183,6 +196,8 @@ private fun BedrockManagerApp() {
     var allowlistText by remember { mutableStateOf("Load allowlist to view entries.") }
     var backupsText by remember { mutableStateOf("Load backups to view saved worlds.") }
     var addonsText by remember { mutableStateOf("Load add-ons to view installed packs.") }
+    var addonFolder by remember { mutableStateOf("") }
+    var addonType by remember { mutableStateOf("behavior_packs") }
     var restoreTarget by remember { mutableStateOf("") }
     var showRestoreConfirm by remember { mutableStateOf(false) }
     fun call(path: String, method: String = "GET", body: String? = null, done: ((Boolean, String) -> Unit)? = null) {
@@ -405,7 +420,18 @@ private fun BedrockManagerApp() {
                     }
                     Text(backupsText, color = Muted, fontSize = 11.sp)
                     OutlinedTextField(restoreTarget, { restoreTarget = it }, label = { Text("Backup filename to restore") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    PixelButton(onClick = { showRestoreConfirm = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy && restoreTarget.startsWith("world-") && restoreTarget.endsWith(".zip"), containerColor = Color(0xFF743D42)) { Text("Restore selected backup") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        PixelButton(onClick = { showRestoreConfirm = true }, modifier = Modifier.weight(1f), enabled = !busy && restoreTarget.startsWith("world-") && restoreTarget.endsWith(".zip"), containerColor = Color(0xFF743D42)) { Text("Restore") }
+                        PixelButton(outlined = true, onClick = {
+                            call("/backups/${restoreTarget}", "DELETE") { ok, data -> message = data; if (ok) call("/backups") { good, result -> if (good) backupsText = result } }
+                        }, modifier = Modifier.weight(1f), enabled = !busy && restoreTarget.startsWith("world-") && restoreTarget.endsWith(".zip")) { Text("Delete backup") }
+                    }
+                    PixelButton(outlined = true, onClick = {
+                        if (activity != null && baseUrl.isNotBlank() && token.isNotBlank()) {
+                            activity.download(baseUrl, token, "/backups/${restoreTarget}/download", restoreTarget)
+                            message = "Backup download was added to Android Downloads."
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !busy && restoreTarget.startsWith("world-") && restoreTarget.endsWith(".zip")) { Text("Download backup") }
                 }
             }
 
@@ -417,6 +443,14 @@ private fun BedrockManagerApp() {
                         PixelButton(outlined = true, onClick = { call("/addons") { ok, data -> if (ok) addonsText = data else message = data } }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Refresh packs") }
                     }
                     Text(addonsText, color = Muted, fontSize = 11.sp)
+                    OutlinedTextField(addonFolder, { addonFolder = it }, label = { Text("Installed add-on folder name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PixelButton(outlined = addonType != "behavior_packs", onClick = { addonType = "behavior_packs" }, modifier = Modifier.weight(1f)) { Text("Behavior pack", fontSize = 10.sp) }
+                        PixelButton(outlined = addonType != "resource_packs", onClick = { addonType = "resource_packs" }, modifier = Modifier.weight(1f)) { Text("Resource pack", fontSize = 10.sp) }
+                    }
+                    PixelButton(outlined = true, onClick = {
+                        call("/addons/${addonType}/${addonFolder}", "DELETE") { ok, data -> message = data; if (ok) call("/addons") { good, result -> if (good) addonsText = result } }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !busy && addonFolder.isNotBlank()) { Text("Remove selected add-on (server stopped)") }
                 }
             }
 
