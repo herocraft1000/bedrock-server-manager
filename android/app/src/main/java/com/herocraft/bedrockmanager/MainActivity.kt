@@ -193,6 +193,7 @@ private fun BedrockManagerApp() {
     var onlineMode by remember { mutableStateOf(true) }
     var allowCheats by remember { mutableStateOf(false) }
     var playerName by remember { mutableStateOf("") }
+    var playersText by remember { mutableStateOf("Refresh players to see the latest server list.") }
     var allowlistText by remember { mutableStateOf("Load allowlist to view entries.") }
     var backupsText by remember { mutableStateOf("Load backups to view saved worlds.") }
     var addonsText by remember { mutableStateOf("Load add-ons to view installed packs.") }
@@ -391,9 +392,19 @@ private fun BedrockManagerApp() {
                     Text("PLAYERS & ALLOWLIST", color = Gold, fontWeight = FontWeight.Bold)
                     OutlinedTextField(playerName, { playerName = it }, label = { Text("Minecraft player name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PixelButton(outlined = true, onClick = { call("/players") { ok, data -> message = data } }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Refresh players") }
+                        PixelButton(outlined = true, onClick = {
+                            call("/players") { ok, data ->
+                                if (ok) try {
+                                    val j = JSONObject(data)
+                                    val names = j.optJSONArray("players")
+                                    val online = if (names == null || names.length() == 0) "No names returned" else (0 until names.length()).joinToString(", ") { names.getString(it) }
+                                    playersText = "Online: ${j.optString("online_count", "?")} / ${j.optString("max_players", "?")}\n$online"
+                                } catch (_: Exception) { playersText = data } else playersText = data
+                            }
+                        }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Refresh players") }
                         PixelButton(outlined = true, onClick = { call("/allowlist") { ok, data -> if (ok) allowlistText = data else message = data } }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Load allowlist") }
                     }
+                    Text(playersText, color = Muted, fontSize = 11.sp)
                     Text(allowlistText, color = Muted, fontSize = 11.sp)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         PixelButton(onClick = {
