@@ -32,7 +32,7 @@ def authorize_feature(authorization: str = ""):
 
 def _safe_name(value: str) -> str:
     # Reject path components rather than silently reducing them to a basename.
-    if not value or value != Path(value).name or "/" in value or "\\\\" in value:
+    if not value or value != Path(value).name or "/" in value or "\\" in value:
         raise HTTPException(status_code=400, detail="Invalid file name")
     name = value
     if name in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", name):
