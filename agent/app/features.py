@@ -86,6 +86,47 @@ def _write_allowlist(entries: list[dict]):
     os.replace(temp, path)
 
 
+def _update_world_pack_reference(kind: str, pack_id: str, version: list):
+    world = SERVER_DIR / _world_name()
+    if not world.is_dir():
+        return False
+    filename = "world_behavior_packs.json" if kind == "behavior_packs" else "world_resource_packs.json"
+    path = world / filename
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8")) if path.exists() else []
+        if not isinstance(entries, list):
+            raise ValueError("Pack activation file must contain a JSON array")
+    except (OSError, json.JSONDecodeError, ValueError):
+        raise HTTPException(status_code=409, detail=f"{filename} is invalid; add-on files were installed but not activated")
+    normalized_version = version if isinstance(version, list) and len(version) == 3 else [1, 0, 0]
+    if not any(str(item.get("pack_id", "")).lower() == pack_id.lower() for item in entries if isinstance(item, dict)):
+        entries.append({"pack_id": pack_id, "version": normalized_version})
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
+    os.replace(temp, path)
+    return True
+
+
+def _remove_world_pack_reference(kind: str, pack_id: str):
+    world = SERVER_DIR / _world_name()
+    if not world.is_dir():
+        return
+    filename = "world_behavior_packs.json" if kind == "behavior_packs" else "world_resource_packs.json"
+    path = world / filename
+    if not path.exists():
+        return
+    try:
+        entries = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(entries, list):
+            return
+        updated = [item for item in entries if not (isinstance(item, dict) and str(item.get("pack_id", "")).lower() == pack_id.lower())]
+        temp = path.with_suffix(path.suffix + ".tmp")
+        temp.write_text(json.dumps(updated, indent=2) + "\n", encoding="utf-8")
+        os.replace(temp, path)
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(status_code=409, detail=f"Could not safely update {filename}")
+
+
 class AllowlistEntry(BaseModel):
     name: str = Field(min_length=1, max_length=32)
     xuid: Optional[str] = Field(default=None, max_length=64)
@@ -305,6 +346,9 @@ def list_addons():
 
 @router.post("/addons")
 async def upload_addon(file: UploadFile = File(...)):
+    running, _, _ = _server_running()
+    if running:
+        raise HTTPException(status_code=409, detail="Stop the server before installing or activating add-ons")
     filename = _safe_name(file.filename or "")
     suffix = Path(filename).suffix.lower()
     if suffix not in {".mcpack", ".mcaddon"}:
@@ -353,7 +397,15 @@ async def upload_addon(file: UploadFile = File(...)):
                     target = pack_folder.joinpath(*relative)
                     target.parent.mkdir(parents=True, exist_ok=True)
                     target.write_bytes(archive.read(info.filename))
-                installed.append({"type": kind, "folder": pack_folder.name})
+                header = manifest_data.get("header", {})
+                pack_id = str(header.get("uuid", "")).strip()
+                version = header.get("version", [1, 0, 0])
+                activated = False
+                if pack_id:
+                    activated = _update_world_pack_reference(kind, pack_id, version)
+                installed.append({"type": kind, "folder": pack_folder.name,
+                                  "name": header.get("name", pack_folder.name),
+                                  "uuid": pack_id or None, "activated": activated})
     except (zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError, KeyError):
         raise HTTPException(status_code=400, detail="Add-on package or manifest is invalid")
     finally:
@@ -371,6 +423,13 @@ def delete_addon(kind: str, folder_name: str):
     running, _, _ = _server_running()
     if running:
         raise HTTPException(status_code=409, detail="Stop the server before removing an add-on")
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        pack_id = str(manifest.get("header", {}).get("uuid", "")).strip()
+        if pack_id:
+            _remove_world_pack_reference(kind, pack_id)
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(status_code=409, detail="Add-on manifest is invalid; refusing to remove it")
     shutil.rmtree(folder)
     return {"deleted": True, "folder": folder.name, "restart_required": True}
 
