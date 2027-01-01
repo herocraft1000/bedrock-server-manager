@@ -182,9 +182,9 @@ def players():
     while time.monotonic() < deadline:
         if log_path.exists():
             try:
-                with log_path.open("r", encoding="utf-8", errors="replace") as stream:
+                with log_path.open("rb") as stream:
                     stream.seek(before_size)
-                    new_lines = stream.read().splitlines()
+                    new_lines = stream.read().decode("utf-8", errors="replace").splitlines()
                 matches = [line for line in new_lines if "players online" in line.lower() or "There are " in line]
                 if matches:
                     latest = matches[-1]
