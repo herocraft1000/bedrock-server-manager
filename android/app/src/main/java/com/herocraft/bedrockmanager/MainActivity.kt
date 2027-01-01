@@ -250,7 +250,7 @@ private fun BedrockManagerApp() {
                         Text("HOST CONNECTION", color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                         Text(if (connected) "CONNECTED" else "OFFLINE", color = if (connected) Color(0xFF80D6A5) else Muted, fontSize = 11.sp)
                     }
-                    OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Agent URL (private HTTPS address)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Agent URL (e.g. http://127.0.0.1:8787)") }, singleLine = true, shape = RectangleShape, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(token, { token = it }, label = { Text("Agent access token") }, singleLine = true, shape = RectangleShape, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PixelButton(onClick = { store.save("url", baseUrl.trim()); store.save("token", token); message = "Connection details saved securely on this device." }, modifier = Modifier.weight(1f)) { Text("Save securely") }
