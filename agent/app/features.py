@@ -60,7 +60,7 @@ def _managed_command(command: str):
             if running:
                 raise HTTPException(status_code=409, detail=f"Server PID {pid} is not managed by the app")
             raise HTTPException(status_code=409, detail="Server is not running")
-        main.PROCESS.stdin.write(command + "\\n")
+        main.PROCESS.stdin.write(command + "\n")
         main.PROCESS.stdin.flush()
 
 
@@ -78,7 +78,7 @@ def _read_allowlist() -> list[dict]:
 def _write_allowlist(entries: list[dict]):
     path = SERVER_DIR / "allowlist.json"
     temp = path.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(entries, indent=2) + "\\n", encoding="utf-8")
+    temp.write_text(json.dumps(entries, indent=2) + "\n", encoding="utf-8")
     os.replace(temp, path)
 
 
