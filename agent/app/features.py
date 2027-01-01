@@ -1,0 +1,309 @@
+"""Owner-only extensions for Bedrock Server Manager.
+
+All file operations are confined to the configured Bedrock server directory.
+World restore is deliberately limited to the configured world and requires
+an explicit confirmation while the server is stopped.
+"""
+import json
+import os
+import re
+import shutil
+import tempfile
+import time
+import zipfile
+from pathlib import Path, PurePosixPath
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from pydantic import BaseModel, Field
+
+router = APIRouter()
+SERVER_DIR = Path(os.environ.get("BEDROCK_SERVER_DIR", str(Path.home() / "MinecraftServer/server"))).expanduser()
+TOKEN = os.environ.get("BEDROCK_AGENT_TOKEN", "")
+BACKUP_DIR = SERVER_DIR.parent / "backups"
+MAX_UPLOAD = 100 * 1024 * 1024
+
+
+def authorize_feature(authorization: str = ""):
+    # The parent app applies its own auth dependency to every route below.
+    return None
+
+
+def _safe_name(value: str) -> str:
+    name = Path(value).name
+    if not name or name in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", name):
+        raise HTTPException(status_code=400, detail="Invalid file name")
+    return name
+
+
+def _world_name() -> str:
+    props = SERVER_DIR / "server.properties"
+    if not props.exists():
+        raise HTTPException(status_code=404, detail="server.properties not found")
+    for line in props.read_text(encoding="utf-8", errors="replace").splitlines():
+        if line.strip().startswith("level-name="):
+            return _safe_name(line.split("=", 1)[1].strip())
+    return "Bedrock level"
+
+
+def _server_running():
+    # Import lazily to avoid a circular import with main.py.
+    from . import main
+    return main.any_server_running()
+
+
+def _managed_command(command: str):
+    from . import main
+    with main.PROCESS_LOCK:
+        if not main.managed_running() or main.PROCESS is None or main.PROCESS.stdin is None:
+            running, pid, _ = main.any_server_running()
+            if running:
+                raise HTTPException(status_code=409, detail=f"Server PID {pid} is not managed by the app")
+            raise HTTPException(status_code=409, detail="Server is not running")
+        main.PROCESS.stdin.write(command + "\\n")
+        main.PROCESS.stdin.flush()
+
+
+def _read_allowlist() -> list[dict]:
+    path = SERVER_DIR / "allowlist.json"
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, json.JSONDecodeError):
+        raise HTTPException(status_code=500, detail="allowlist.json is invalid")
+
+
+def _write_allowlist(entries: list[dict]):
+    path = SERVER_DIR / "allowlist.json"
+    temp = path.with_suffix(".json.tmp")
+    temp.write_text(json.dumps(entries, indent=2) + "\\n", encoding="utf-8")
+    os.replace(temp, path)
+
+
+class AllowlistEntry(BaseModel):
+    name: str = Field(min_length=1, max_length=32)
+    xuid: Optional[str] = Field(default=None, max_length=64)
+
+
+class RestoreRequest(BaseModel):
+    filename: str = Field(min_length=1, max_length=160)
+    confirm: bool = False
+
+
+@router.get("/telemetry")
+def telemetry():
+    running, pid, managed = _server_running()
+    memory = {}
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            key, raw = line.split(":", 1)
+            if key in {"MemTotal", "MemAvailable"}:
+                memory[key] = int(raw.strip().split()[0]) * 1024
+    except (OSError, ValueError):
+        pass
+    disk = shutil.disk_usage(SERVER_DIR)
+    rss = None
+    if running and pid:
+        try:
+            pages = int((Path("/proc") / str(pid) / "statm").read_text().split()[1])
+            rss = pages * os.sysconf("SC_PAGE_SIZE")
+        except (OSError, ValueError, IndexError):
+            pass
+    return {
+        "server_running": running,
+        "pid": pid,
+        "managed_by_agent": managed,
+        "memory_total_bytes": memory.get("MemTotal"),
+        "memory_available_bytes": memory.get("MemAvailable"),
+        "server_rss_bytes": rss,
+        "disk_total_bytes": disk.total,
+        "disk_free_bytes": disk.free,
+        "load_average": list(os.getloadavg()) if hasattr(os, "getloadavg") else None,
+        "sampled_at": int(time.time()),
+    }
+
+
+@router.get("/players")
+def players():
+    # Bedrock's list command is reflected in the server log. It is only
+    # available when the server was started and is managed by this agent.
+    _managed_command("list")
+    from . import main
+    if not main.LOG_PATH.exists():
+        return {"players": [], "raw": "List command sent; waiting for server log"}
+    lines = main.LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]
+    matches = [line for line in lines if "players online" in line.lower() or "There are " in line]
+    return {"players": [], "latest_list_response": matches[-1] if matches else None,
+            "note": "The Bedrock server log format varies by version; use the latest response for the online count."}
+
+
+@router.get("/allowlist")
+def get_allowlist():
+    return {"entries": _read_allowlist()}
+
+
+@router.post("/allowlist")
+def add_allowlist(entry: AllowlistEntry):
+    entries = _read_allowlist()
+    if any(str(item.get("name", "")).casefold() == entry.name.casefold() for item in entries):
+        raise HTTPException(status_code=409, detail="Player is already on the allowlist")
+    value = {"name": entry.name}
+    if entry.xuid:
+        value["xuid"] = entry.xuid
+    entries.append(value)
+    _write_allowlist(entries)
+    return {"saved": True, "entries": entries, "restart_or_reload_required": True}
+
+
+@router.delete("/allowlist/{player_name}")
+def remove_allowlist(player_name: str):
+    name = _safe_name(player_name)
+    entries = _read_allowlist()
+    updated = [item for item in entries if str(item.get("name", "")).casefold() != name.casefold()]
+    if len(updated) == len(entries):
+        raise HTTPException(status_code=404, detail="Player not found on allowlist")
+    _write_allowlist(updated)
+    return {"removed": True, "entries": updated, "restart_or_reload_required": True}
+
+
+@router.get("/backups")
+def list_backups():
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    items = []
+    for path in sorted(BACKUP_DIR.glob("world-*.zip"), key=lambda p: p.stat().st_mtime, reverse=True):
+        items.append({"filename": path.name, "size_bytes": path.stat().st_size,
+                      "modified_at": int(path.stat().st_mtime)})
+    return {"backups": items}
+
+
+@router.post("/backups")
+def create_backup():
+    running, _, _ = _server_running()
+    if running:
+        raise HTTPException(status_code=409, detail="Stop the server before creating a consistent world backup")
+    world = SERVER_DIR / _world_name()
+    if not world.is_dir():
+        raise HTTPException(status_code=404, detail="World folder not found")
+    BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    destination = BACKUP_DIR / f"world-{stamp}.zip"
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=3) as archive:
+        for file in world.rglob("*"):
+            if file.is_file():
+                archive.write(file, file.relative_to(SERVER_DIR))
+    return {"created": True, "filename": destination.name, "size_bytes": destination.stat().st_size}
+
+
+@router.post("/backups/restore")
+def restore_backup(body: RestoreRequest):
+    if not body.confirm:
+        raise HTTPException(status_code=400, detail="Explicit confirmation is required")
+    running, _, _ = _server_running()
+    if running:
+        raise HTTPException(status_code=409, detail="Stop the server before restoring a world")
+    filename = _safe_name(body.filename)
+    if not filename.startswith("world-") or not filename.endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Invalid backup file")
+    archive_path = BACKUP_DIR / filename
+    if not archive_path.is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+    world_name = _world_name()
+    world_dir = SERVER_DIR / world_name
+    with tempfile.TemporaryDirectory(dir=SERVER_DIR.parent) as temp_dir:
+        temp = Path(temp_dir)
+        try:
+            with zipfile.ZipFile(archive_path) as archive:
+                for info in archive.infolist():
+                    member = PurePosixPath(info.filename)
+                    if member.is_absolute() or ".." in member.parts:
+                        raise HTTPException(status_code=400, detail="Backup contains an unsafe path")
+                    if not member.parts or member.parts[0] != world_name:
+                        raise HTTPException(status_code=400, detail="Backup does not match the configured world")
+                archive.extractall(temp)
+        except zipfile.BadZipFile:
+            raise HTTPException(status_code=400, detail="Backup archive is damaged")
+        extracted_world = temp / world_name
+        if not extracted_world.is_dir():
+            raise HTTPException(status_code=400, detail="Backup does not contain a world folder")
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        if world_dir.exists():
+            safety = BACKUP_DIR / f"world-before-restore-{stamp}"
+            shutil.move(str(world_dir), str(safety))
+        shutil.move(str(extracted_world), str(world_dir))
+    return {"restored": True, "world": world_name,
+            "safety_copy": f"world-before-restore-{stamp}", "restart_required": True}
+
+
+@router.get("/addons")
+def list_addons():
+    result = []
+    for kind in ("behavior_packs", "resource_packs"):
+        folder = SERVER_DIR / kind
+        if folder.exists():
+            for manifest in folder.glob("*/manifest.json"):
+                try:
+                    data = json.loads(manifest.read_text(encoding="utf-8"))
+                    header = data.get("header", {})
+                    result.append({"type": kind, "folder": manifest.parent.name,
+                                   "name": header.get("name", manifest.parent.name),
+                                   "version": header.get("version")})
+                except (OSError, json.JSONDecodeError):
+                    result.append({"type": kind, "folder": manifest.parent.name,
+                                   "name": manifest.parent.name, "invalid_manifest": True})
+    return {"addons": result, "supported_uploads": [".mcpack", ".mcaddon"]}
+
+
+@router.post("/addons")
+async def upload_addon(file: UploadFile = File(...)):
+    filename = _safe_name(file.filename or "")
+    suffix = Path(filename).suffix.lower()
+    if suffix not in {".mcpack", ".mcaddon"}:
+        raise HTTPException(status_code=400, detail="Only .mcpack and .mcaddon files are supported")
+    data = await file.read(MAX_UPLOAD + 1)
+    if len(data) > MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail="Add-on exceeds the 100 MB upload limit")
+    if not zipfile.is_zipfile(__import__("io").BytesIO(data)):
+        raise HTTPException(status_code=400, detail="Add-on is not a valid package")
+    staging = SERVER_DIR / ".addon-staging"
+    staging.mkdir(parents=True, exist_ok=True)
+    temp_file = staging / filename
+    temp_file.write_bytes(data)
+    installed = []
+    try:
+        with zipfile.ZipFile(temp_file) as archive:
+            names = archive.namelist()
+            for name in names:
+                member = PurePosixPath(name)
+                if member.is_absolute() or ".." in member.parts:
+                    raise HTTPException(status_code=400, detail="Package contains an unsafe path")
+            manifests = [n for n in names if n.endswith("manifest.json")]
+            if not manifests:
+                raise HTTPException(status_code=400, detail="No manifest.json found in add-on")
+            for manifest_name in manifests:
+                parts = PurePosixPath(manifest_name).parts
+                manifest_data = json.loads(archive.read(manifest_name).decode("utf-8"))
+                module_types = {m.get("type") for m in manifest_data.get("modules", [])}
+                kind = "resource_packs" if "resources" in module_types else "behavior_packs"
+                root = SERVER_DIR / kind
+                root.mkdir(parents=True, exist_ok=True)
+                pack_folder = root / _safe_name(parts[-2] if len(parts) > 1 else Path(filename).stem)
+                pack_folder.mkdir(parents=True, exist_ok=True)
+                prefix = "/".join(parts[:-1])
+                for info in archive.infolist():
+                    member = PurePosixPath(info.filename)
+                    if prefix and not (info.filename == prefix or info.filename.startswith(prefix + "/")):
+                        continue
+                    if info.is_dir():
+                        continue
+                    relative = member.parts[len(parts[:-1]):] if prefix else member.parts
+                    target = pack_folder.joinpath(*relative)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_bytes(archive.read(info.filename))
+                installed.append({"type": kind, "folder": pack_folder.name})
+    except (zipfile.BadZipFile, UnicodeDecodeError, json.JSONDecodeError, KeyError):
+        raise HTTPException(status_code=400, detail="Add-on package or manifest is invalid")
+    finally:
+        temp_file.unlink(missing_ok=True)
+    return {"installed": installed, "restart_required": True}
