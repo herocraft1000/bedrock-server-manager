@@ -40,14 +40,21 @@ def read_properties() -> dict[str, str]:
 def write_properties(values: dict[str, str]) -> None:
     lines = PROPERTIES.read_text(encoding="utf-8").splitlines()
     updated = []
+    written = set()
     for line in lines:
         stripped = line.strip()
         if stripped and not stripped.startswith("#") and "=" in stripped:
             key = stripped.split("=", 1)[0].strip()
             if key in values:
                 line = f"{key}={values[key]}"
+                written.add(key)
         updated.append(line)
-    PROPERTIES.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    for key, value in values.items():
+        if key not in written:
+            updated.append(f"{key}={value}")
+    temp_path = PROPERTIES.with_suffix(".properties.tmp")
+    temp_path.write_text("\n".join(updated) + "\n", encoding="utf-8")
+    os.replace(temp_path, PROPERTIES)
 
 
 def external_server_pid() -> Optional[int]:
