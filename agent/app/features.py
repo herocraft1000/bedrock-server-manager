@@ -172,15 +172,26 @@ def telemetry():
 
 @router.get("/players")
 def players():
-    # Bedrock's list command is reflected in the server log. It is only
-    # available when the server was started and is managed by this agent.
-    _managed_command("list")
+    # Bedrock's list command is reflected in the Agent-managed server log.
     from . import main
-    if not main.LOG_PATH.exists():
-        return {"players": [], "raw": "List command sent; waiting for server log"}
-    lines = main.LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]
-    matches = [line for line in lines if "players online" in line.lower() or "There are " in line]
-    latest = matches[-1] if matches else None
+    log_path = main.LOG_PATH
+    before_size = log_path.stat().st_size if log_path.exists() else 0
+    _managed_command("list")
+    deadline = time.monotonic() + 2.5
+    latest = None
+    while time.monotonic() < deadline:
+        if log_path.exists():
+            try:
+                with log_path.open("r", encoding="utf-8", errors="replace") as stream:
+                    stream.seek(before_size)
+                    new_lines = stream.read().splitlines()
+                matches = [line for line in new_lines if "players online" in line.lower() or "There are " in line]
+                if matches:
+                    latest = matches[-1]
+                    break
+            except OSError:
+                pass
+        time.sleep(0.15)
     count_match = re.search(r"(\d+)\s*/\s*(\d+)", latest or "")
     online_players = []
     if latest and ":" in latest:
