@@ -65,3 +65,12 @@ def test_empty_settings_patch_is_rejected(tmp_path, monkeypatch):
         main.update_settings(main.SettingsUpdate())
 
     assert error.value.status_code == 400
+
+
+def test_addon_name_rejects_path_traversal():
+    from app.features import _safe_name
+
+    with pytest.raises(HTTPException) as error:
+        _safe_name("../outside")
+
+    assert error.value.status_code == 400
