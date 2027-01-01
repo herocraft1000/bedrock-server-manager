@@ -1,5 +1,6 @@
 import os
 import shutil
+import socket
 import subprocess
 import threading
 from pathlib import Path
@@ -248,3 +249,27 @@ def logs(lines: int = 100, _: None = Depends(authorize)):
 # Extended owner-only management endpoints.
 from .features import router as features_router
 APP.include_router(features_router, dependencies=[Depends(authorize)])
+
+
+@APP.get("/network")
+def network_address(_: None = Depends(authorize)):
+    """Return the phone's current LAN address and Bedrock's configured UDP port."""
+    address = ""
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # UDP connect selects the outbound interface; it does not send a packet.
+        probe.connect(("1.1.1.1", 80))
+        address = probe.getsockname()[0]
+    except OSError:
+        pass
+    finally:
+        probe.close()
+    properties = read_properties()
+    port = int(properties.get("server-port", "19132"))
+    return {
+        "ip_address": address or None,
+        "port": port,
+        "server_address": f"{address}:{port}" if address else None,
+        "network_type": "LAN",
+        "note": "This is the phone's local network address. It may change when the network reconnects."
+    }
