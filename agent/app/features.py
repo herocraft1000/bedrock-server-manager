@@ -31,8 +31,11 @@ def authorize_feature(authorization: str = ""):
 
 
 def _safe_name(value: str) -> str:
-    name = Path(value).name
-    if not name or name in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", name):
+    # Reject path components rather than silently reducing them to a basename.
+    if not value or value != Path(value).name or "/" in value or "\\\\" in value:
+        raise HTTPException(status_code=400, detail="Invalid file name")
+    name = value
+    if name in {".", ".."} or not re.fullmatch(r"[A-Za-z0-9_. -]{1,100}", name):
         raise HTTPException(status_code=400, detail="Invalid file name")
     return name
 
@@ -314,6 +317,8 @@ async def upload_addon(file: UploadFile = File(...)):
     try:
         with zipfile.ZipFile(temp_file) as archive:
             names = archive.namelist()
+            if len(names) > 2000 or sum(info.file_size for info in archive.infolist()) > 250 * 1024 * 1024:
+                raise HTTPException(status_code=413, detail="Add-on expands beyond the supported package limits")
             for name in names:
                 member = PurePosixPath(name)
                 if member.is_absolute() or ".." in member.parts:
@@ -329,7 +334,9 @@ async def upload_addon(file: UploadFile = File(...)):
                 root = SERVER_DIR / kind
                 root.mkdir(parents=True, exist_ok=True)
                 pack_folder = root / _safe_name(parts[-2] if len(parts) > 1 else Path(filename).stem)
-                pack_folder.mkdir(parents=True, exist_ok=True)
+                if pack_folder.exists():
+                    raise HTTPException(status_code=409, detail=f"Add-on folder already exists: {pack_folder.name}. Remove it before replacing.")
+                pack_folder.mkdir(parents=True, exist_ok=False)
                 prefix = "/".join(parts[:-1])
                 for info in archive.infolist():
                     member = PurePosixPath(info.filename)
