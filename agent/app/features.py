@@ -15,6 +15,7 @@ from pathlib import Path, PurePosixPath
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 router = APIRouter()
@@ -135,8 +136,39 @@ def players():
         return {"players": [], "raw": "List command sent; waiting for server log"}
     lines = main.LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]
     matches = [line for line in lines if "players online" in line.lower() or "There are " in line]
-    return {"players": [], "latest_list_response": matches[-1] if matches else None,
-            "note": "The Bedrock server log format varies by version; use the latest response for the online count."}
+    latest = matches[-1] if matches else None
+    count_match = re.search(r"(\\d+)\\s*/\\s*(\\d+)", latest or "")
+    return {"players": [], "online_count": int(count_match.group(1)) if count_match else None,
+            "max_players": int(count_match.group(2)) if count_match else None,
+            "latest_list_response": latest,
+            "note": "Bedrock does not expose a structured player list through the console log. The latest list response is shown when available."}
+
+
+@router.post("/players/{player_name}/kick")
+def kick_player(player_name: str):
+    name = _safe_name(player_name)
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", name):
+        raise HTTPException(status_code=400, detail="Invalid Minecraft player name")
+    _managed_command(f'kick "{name}" Managed by Bedrock Server Manager')
+    return {"sent": True, "action": "kick", "player": name}
+
+
+@router.post("/players/{player_name}/ban")
+def ban_player(player_name: str):
+    name = _safe_name(player_name)
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", name):
+        raise HTTPException(status_code=400, detail="Invalid Minecraft player name")
+    _managed_command(f'ban "{name}"')
+    return {"sent": True, "action": "ban", "player": name}
+
+
+@router.post("/players/{player_name}/pardon")
+def pardon_player(player_name: str):
+    name = _safe_name(player_name)
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,32}", name):
+        raise HTTPException(status_code=400, detail="Invalid Minecraft player name")
+    _managed_command(f'pardon "{name}"')
+    return {"sent": True, "action": "pardon", "player": name}
 
 
 @router.get("/allowlist")
@@ -154,7 +186,11 @@ def add_allowlist(entry: AllowlistEntry):
         value["xuid"] = entry.xuid
     entries.append(value)
     _write_allowlist(entries)
-    return {"saved": True, "entries": entries, "restart_or_reload_required": True}
+    running, _, managed = _server_running()
+    if running and managed:
+        _managed_command(f'allowlist add "{entry.name}"')
+        return {"saved": True, "entries": entries, "command_sent": True, "restart_or_reload_required": False}
+    return {"saved": True, "entries": entries, "command_sent": False, "restart_or_reload_required": True}
 
 
 @router.delete("/allowlist/{player_name}")
@@ -165,7 +201,11 @@ def remove_allowlist(player_name: str):
     if len(updated) == len(entries):
         raise HTTPException(status_code=404, detail="Player not found on allowlist")
     _write_allowlist(updated)
-    return {"removed": True, "entries": updated, "restart_or_reload_required": True}
+    running, _, managed = _server_running()
+    if running and managed:
+        _managed_command(f'allowlist remove "{name}"')
+        return {"removed": True, "entries": updated, "command_sent": True, "restart_or_reload_required": False}
+    return {"removed": True, "entries": updated, "command_sent": False, "restart_or_reload_required": True}
 
 
 @router.get("/backups")
@@ -307,3 +347,40 @@ async def upload_addon(file: UploadFile = File(...)):
     finally:
         temp_file.unlink(missing_ok=True)
     return {"installed": installed, "restart_required": True}
+
+
+@router.delete("/addons/{kind}/{folder_name}")
+def delete_addon(kind: str, folder_name: str):
+    if kind not in {"behavior_packs", "resource_packs"}:
+        raise HTTPException(status_code=400, detail="Invalid add-on type")
+    folder = SERVER_DIR / kind / _safe_name(folder_name)
+    if not folder.is_dir() or not (folder / "manifest.json").is_file():
+        raise HTTPException(status_code=404, detail="Add-on not found")
+    running, _, _ = _server_running()
+    if running:
+        raise HTTPException(status_code=409, detail="Stop the server before removing an add-on")
+    shutil.rmtree(folder)
+    return {"deleted": True, "folder": folder.name, "restart_required": True}
+
+
+@router.delete("/backups/{filename}")
+def delete_backup(filename: str):
+    name = _safe_name(filename)
+    if not name.startswith("world-") or not name.endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Invalid backup file")
+    path = BACKUP_DIR / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+    path.unlink()
+    return {"deleted": True, "filename": name}
+
+
+@router.get("/backups/{filename}/download")
+def download_backup(filename: str):
+    name = _safe_name(filename)
+    if not name.startswith("world-") or not name.endswith(".zip"):
+        raise HTTPException(status_code=400, detail="Invalid backup file")
+    path = BACKUP_DIR / name
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="Backup not found")
+    return FileResponse(path, media_type="application/zip", filename=name)
