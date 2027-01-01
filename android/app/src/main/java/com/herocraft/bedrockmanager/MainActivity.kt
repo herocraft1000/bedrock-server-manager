@@ -185,15 +185,6 @@ private fun BedrockManagerApp() {
     var addonsText by remember { mutableStateOf("Load add-ons to view installed packs.") }
     var restoreTarget by remember { mutableStateOf("") }
     var showRestoreConfirm by remember { mutableStateOf(false) }
-    val addonPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null && activity != null) {
-            activity.upload(baseUrl, token, "/addons", uri) { ok, result ->
-                message = result
-                if (ok) call("/addons") { good, data -> if (good) addonsText = data }
-            }
-        }
-    }
-
     fun call(path: String, method: String = "GET", body: String? = null, done: ((Boolean, String) -> Unit)? = null) {
         if (baseUrl.isBlank() || token.isBlank() || activity == null) {
             message = "Enter the private Agent URL and access token first."
@@ -212,6 +203,16 @@ private fun BedrockManagerApp() {
                 } catch (_: Exception) { serverAddress = "Not detected" }
             }
             if (done != null) done(ok, result)
+        }
+    }
+
+
+    val addonPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && activity != null) {
+            activity.upload(baseUrl, token, "/addons", uri) { ok, result ->
+                message = result
+                if (ok) call("/addons") { good, data -> if (good) addonsText = data }
+            }
         }
     }
 
