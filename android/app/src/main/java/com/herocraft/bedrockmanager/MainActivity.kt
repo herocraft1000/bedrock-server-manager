@@ -1,6 +1,9 @@
 package com.herocraft.bedrockmanager
 
 import android.os.Bundle
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.security.keystore.KeyGenParameterSpec
@@ -130,6 +133,8 @@ private fun BedrockManagerApp() {
     var consoleText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var showStopConfirm by remember { mutableStateOf(false) }
+    var serverAddress by remember { mutableStateOf("Not detected") }
+    var serverPort by remember { mutableStateOf("19132") }
 
     fun call(path: String, method: String = "GET", body: String? = null, done: ((Boolean, String) -> Unit)? = null) {
         if (baseUrl.isBlank() || token.isBlank() || activity == null) {
@@ -140,7 +145,14 @@ private fun BedrockManagerApp() {
         activity.request(baseUrl, token, method, path, body) { ok, result ->
             busy = false
             message = result
-            if (path == "/health") connected = ok
+            if (path == "/health") { connected = ok; if (ok) call("/network") }
+            if (path == "/network" && ok) {
+                try {
+                    val network = JSONObject(result)
+                    serverAddress = network.optString("ip_address").takeUnless { it == "null" || it.isBlank() } ?: "Not detected"
+                    serverPort = network.optString("port", "19132")
+                } catch (_: Exception) { serverAddress = "Not detected" }
+            }
             if (done != null) done(ok, result)
         }
     }
@@ -168,6 +180,38 @@ private fun BedrockManagerApp() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PixelButton(onClick = { store.save("url", baseUrl.trim()); store.save("token", token); message = "Connection details saved securely on this device." }, modifier = Modifier.weight(1f)) { Text("Save securely") }
                         PixelButton(outlined = true, onClick = { call("/health") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Test") }
+                    }
+                }
+            }
+
+            PixelPanel {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("SERVER ADDRESS", color = Gold, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        Text("LAN", color = Emerald, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Text(serverAddress, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Text("UDP Port  $serverPort", color = Muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PixelButton(onClick = {
+                            call("/network") { ok, result ->
+                                if (ok) {
+                                    try {
+                                        val network = JSONObject(result)
+                                        serverAddress = network.optString("ip_address").takeUnless { it == "null" || it.isBlank() } ?: "Not detected"
+                                        serverPort = network.optString("port", "19132")
+                                    } catch (_: Exception) { serverAddress = "Not detected" }
+                                }
+                            }
+                        }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Refresh address") }
+                        PixelButton(outlined = true, onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            val value = if (serverAddress == "Not detected") "" else "$serverAddress:$serverPort"
+                            if (value.isNotBlank()) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("Bedrock Server Address", value))
+                                message = "Server address copied: $value"
+                            } else message = "Address is not available yet. Refresh it first."
+                        }, modifier = Modifier.weight(1f), enabled = serverAddress != "Not detected") { Text("Copy address") }
                     }
                 }
             }
