@@ -74,3 +74,10 @@ def test_addon_name_rejects_path_traversal():
         _safe_name("../outside")
 
     assert error.value.status_code == 400
+
+
+def test_settings_model_rejects_invalid_difficulty():
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError):
+        main.SettingsUpdate(difficulty="nightmare")
