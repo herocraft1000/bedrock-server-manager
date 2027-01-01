@@ -141,10 +141,15 @@ def players():
     matches = [line for line in lines if "players online" in line.lower() or "There are " in line]
     latest = matches[-1] if matches else None
     count_match = re.search(r"(\\d+)\\s*/\\s*(\\d+)", latest or "")
-    return {"players": [], "online_count": int(count_match.group(1)) if count_match else None,
+    online_players = []
+    if latest and ":" in latest:
+        names = latest.split(":", 1)[1].strip()
+        if names:
+            online_players = [item.strip() for item in names.split(",") if item.strip()]
+    return {"players": online_players, "online_count": int(count_match.group(1)) if count_match else None,
             "max_players": int(count_match.group(2)) if count_match else None,
             "latest_list_response": latest,
-            "note": "Bedrock does not expose a structured player list through the console log. The latest list response is shown when available."}
+            "note": "Player names are parsed from the latest Bedrock list command response when the server version includes them."}
 
 
 @router.post("/players/{player_name}/kick")
