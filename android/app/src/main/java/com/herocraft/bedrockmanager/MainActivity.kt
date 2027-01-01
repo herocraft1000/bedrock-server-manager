@@ -302,7 +302,15 @@ private fun BedrockManagerApp() {
                     }
                     PixelButton(outlined = true, onClick = {
                         call("/status") { ok, result ->
-                            if (ok) serverState = if (JSONObject(result).optBoolean("running")) "SERVER ONLINE" else "SERVER OFFLINE"
+                            if (ok) {
+                                val status = JSONObject(result)
+                                val running = status.optBoolean("running")
+                                val managed = status.optBoolean("managed_by_agent")
+                                serverState = if (running) {
+                                    if (managed) "SERVER ONLINE • APP MANAGED" else "SERVER ONLINE • TERMUX"
+                                } else "SERVER OFFLINE"
+                                if (running && !managed) message = "Server is currently running from Termux. Stop it safely once, then start it from this app to enable console, player and full process controls."
+                            }
                         }
                     }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text("Refresh live status") }
                 }
