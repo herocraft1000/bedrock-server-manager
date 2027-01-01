@@ -11,13 +11,7 @@ cd ~/bedrock-server-manager
 git fetch origin
 git checkout feature/complete-manager-functions
 git pull --ff-only origin feature/complete-manager-functions
-cd agent
-source .venv/bin/activate
-pip install -r requirements.txt
-export BEDROCK_SERVER_DIR="$HOME/MinecraftServer/server"
-export BOX64_BIN="$HOME/box64/build-arm64/box64"
-export BEDROCK_AGENT_TOKEN="$(cat ~/.bedrock_agent_token)"
-uvicorn app.main:APP --host 127.0.0.1 --port 8787
+bash agent/start-agent.sh
 ```
 
 Keep this session open while the Android app is connected. The Minecraft server should remain in its own Termux session.
