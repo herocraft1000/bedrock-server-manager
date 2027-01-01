@@ -204,7 +204,7 @@ def update_settings(body: SettingsUpdate, _: None = Depends(authorize)):
     for field, value in supplied.items():
         if field in {"server_name", "level_name"}:
             value = value.strip()
-            if not value or any(ch in value for ch in "\\r\\n=\\x00"):
+            if not value or any(ch in value for ch in ("\r", "\n", "=", "\x00")):
                 raise HTTPException(status_code=400, detail=f"Invalid value for {field}")
         if isinstance(value, bool):
             value = str(value).lower()
