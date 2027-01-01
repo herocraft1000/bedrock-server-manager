@@ -81,3 +81,23 @@ def test_settings_model_rejects_invalid_difficulty():
 
     with pytest.raises(ValidationError):
         main.SettingsUpdate(difficulty="nightmare")
+
+
+def test_addon_activation_preserves_existing_world_packs(tmp_path, monkeypatch):
+    from app import features
+
+    server = tmp_path / "server"
+    world = server / "World"
+    world.mkdir(parents=True)
+    (server / "server.properties").write_text("level-name=World\n", encoding="utf-8")
+    existing = [{"pack_id": "old-pack", "version": [1, 0, 0]}]
+    (world / "world_behavior_packs.json").write_text(__import__("json").dumps(existing), encoding="utf-8")
+    monkeypatch.setattr(features, "SERVER_DIR", server)
+
+    assert features._update_world_pack_reference("behavior_packs", "new-pack", [2, 1, 0]) is True
+    saved = __import__("json").loads((world / "world_behavior_packs.json").read_text(encoding="utf-8"))
+    assert saved == existing + [{"pack_id": "new-pack", "version": [2, 1, 0]}]
+
+    features._remove_world_pack_reference("behavior_packs", "new-pack")
+    saved = __import__("json").loads((world / "world_behavior_packs.json").read_text(encoding="utf-8"))
+    assert saved == existing
