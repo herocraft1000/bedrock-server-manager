@@ -1,6 +1,9 @@
 package com.herocraft.bedrockmanager
 
 import android.os.Bundle
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -32,6 +35,8 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.asRequestBody
 import org.json.JSONObject
 import java.security.KeyStore
 import java.util.Base64
@@ -67,6 +72,7 @@ class MainActivity : ComponentActivity() {
                 when (method) {
                     "POST" -> builder.post((body ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
                     "PUT" -> builder.put((body ?: "{}").toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    "DELETE" -> builder.delete()
                     else -> builder.get()
                 }
                 Http.newCall(builder.build()).execute().use { response ->
@@ -78,6 +84,33 @@ class MainActivity : ComponentActivity() {
             }
         }.start()
     }
+
+    fun upload(baseUrl: String, token: String, path: String, uri: Uri, callback: (Boolean, String) -> Unit) {
+        Thread {
+            try {
+                val resolver = contentResolver
+                val fileName = resolver.query(uri, null, null, null, null)?.use { cursor ->
+                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                    if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else null
+                } ?: "addon.mcpack"
+                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Could not read selected file")
+                if (bytes.size > 100 * 1024 * 1024) throw IllegalArgumentException("Add-on exceeds 100 MB")
+                val media = "application/octet-stream".toMediaType()
+                val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
+                    .addFormDataPart("file", fileName, bytes.toRequestBody(media)).build()
+                val request = Request.Builder().url(baseUrl.trim().trimEnd('/') + path)
+                    .header("Authorization", "Bearer $token").post(multipart).build()
+                Http.newCall(request).execute().use { response ->
+                    val result = response.body?.string().orEmpty()
+                    Handler(Looper.getMainLooper()).post { callback(response.isSuccessful, result.ifBlank { "HTTP ${response.code}" }) }
+                }
+            } catch (e: Exception) {
+                Handler(Looper.getMainLooper()).post { callback(false, e.message ?: "Upload failed") }
+            }
+        }.start()
+    }
+
 }
 
 private class SecureStore(context: android.content.Context) {
@@ -135,6 +168,31 @@ private fun BedrockManagerApp() {
     var showStopConfirm by remember { mutableStateOf(false) }
     var serverAddress by remember { mutableStateOf("Not detected") }
     var serverPort by remember { mutableStateOf("19132") }
+    var telemetryText by remember { mutableStateOf("No telemetry loaded yet.") }
+    var settingsLoaded by remember { mutableStateOf(false) }
+    var serverName by remember { mutableStateOf("") }
+    var maxPlayers by remember { mutableStateOf("5") }
+    var viewDistance by remember { mutableStateOf("10") }
+    var tickDistance by remember { mutableStateOf("4") }
+    var difficulty by remember { mutableStateOf("normal") }
+    var gameMode by remember { mutableStateOf("survival") }
+    var allowList by remember { mutableStateOf(false) }
+    var onlineMode by remember { mutableStateOf(true) }
+    var allowCheats by remember { mutableStateOf(false) }
+    var playerName by remember { mutableStateOf("") }
+    var allowlistText by remember { mutableStateOf("Load allowlist to view entries.") }
+    var backupsText by remember { mutableStateOf("Load backups to view saved worlds.") }
+    var addonsText by remember { mutableStateOf("Load add-ons to view installed packs.") }
+    var restoreTarget by remember { mutableStateOf("") }
+    var showRestoreConfirm by remember { mutableStateOf(false) }
+    val addonPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && activity != null) {
+            activity.upload(baseUrl, token, "/addons", uri) { ok, result ->
+                message = result
+                if (ok) call("/addons") { good, data -> if (good) addonsText = data }
+            }
+        }
+    }
 
     fun call(path: String, method: String = "GET", body: String? = null, done: ((Boolean, String) -> Unit)? = null) {
         if (baseUrl.isBlank() || token.isBlank() || activity == null) {
@@ -234,6 +292,134 @@ private fun BedrockManagerApp() {
             }
 
             PixelPanel {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("DEVICE & SERVER TELEMETRY", color = Gold, fontWeight = FontWeight.Bold)
+                    Text(telemetryText, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                    PixelButton(outlined = true, onClick = {
+                        call("/telemetry") { ok, data ->
+                            if (ok) try {
+                                val j = JSONObject(data)
+                                val total = j.optLong("memory_total_bytes") / (1024*1024)
+                                val free = j.optLong("memory_available_bytes") / (1024*1024)
+                                val disk = j.optLong("disk_free_bytes") / (1024*1024*1024)
+                                val rss = j.optLong("server_rss_bytes") / (1024*1024)
+                                telemetryText = "RAM: ${free} MB free / ${total} MB\nServer memory: ${rss} MB\nFree storage: ${disk} GB\nPID: ${j.optString("pid")}\nManaged by app: ${j.optBoolean("managed_by_agent")}"
+                            } catch (_: Exception) { telemetryText = data } else telemetryText = data
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text("Refresh telemetry") }
+                }
+            }
+
+            PixelPanel {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("SERVER SETTINGS", color = Gold, fontWeight = FontWeight.Bold)
+                    PixelButton(outlined = true, onClick = {
+                        call("/settings") { ok, data ->
+                            if (ok) try {
+                                val j = JSONObject(data)
+                                serverName = j.optString("server-name", "")
+                                maxPlayers = j.optString("max-players", "5")
+                                viewDistance = j.optString("view-distance", "10")
+                                tickDistance = j.optString("tick-distance", "4")
+                                difficulty = j.optString("difficulty", "normal")
+                                gameMode = j.optString("gamemode", "survival")
+                                allowList = j.optString("allow-list", "false").toBoolean()
+                                onlineMode = j.optString("online-mode", "true").toBoolean()
+                                allowCheats = j.optString("allow-cheats", "false").toBoolean()
+                                settingsLoaded = true
+                            } catch (_: Exception) { message = data }
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !busy) { Text("Load current settings") }
+                    OutlinedTextField(serverName, { serverName = it }, label = { Text("Server name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(maxPlayers, { maxPlayers = it }, label = { Text("Max players") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(viewDistance, { viewDistance = it }, label = { Text("View distance") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(tickDistance, { tickDistance = it }, label = { Text("Tick distance") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Text("Difficulty: $difficulty • Mode: $gameMode", color = Muted, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("peaceful", "easy", "normal", "hard").forEach { v ->
+                            PixelButton(outlined = difficulty != v, onClick = { difficulty = v }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 3.dp)) { Text(v, fontSize = 10.sp) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("survival", "creative", "adventure", "spectator").forEach { v ->
+                            PixelButton(outlined = gameMode != v, onClick = { gameMode = v }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 2.dp)) { Text(v.take(4), fontSize = 10.sp) }
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Allowlist", modifier = Modifier.weight(1f), color = Muted)
+                        Switch(allowList, { allowList = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Online authentication", modifier = Modifier.weight(1f), color = Muted)
+                        Switch(onlineMode, { onlineMode = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Allow cheats", modifier = Modifier.weight(1f), color = Muted)
+                        Switch(allowCheats, { allowCheats = it })
+                    }
+                    PixelButton(onClick = {
+                        val payload = JSONObject()
+                            .put("server_name", serverName).put("max_players", maxPlayers.toIntOrNull() ?: 5)
+                            .put("view_distance", viewDistance.toIntOrNull() ?: 10).put("tick_distance", tickDistance.toIntOrNull() ?: 4)
+                            .put("difficulty", difficulty).put("gamemode", gameMode)
+                            .put("allow_list", allowList).put("online_mode", onlineMode).put("allow_cheats", allowCheats).toString()
+                        call("/settings", "PUT", payload) { ok, data -> message = if (ok) "Settings saved. Restart required. $data" else data }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = !busy && settingsLoaded) { Text("Save settings (server must be stopped)") }
+                }
+            }
+
+            PixelPanel {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("PLAYERS & ALLOWLIST", color = Gold, fontWeight = FontWeight.Bold)
+                    OutlinedTextField(playerName, { playerName = it }, label = { Text("Minecraft player name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PixelButton(outlined = true, onClick = { call("/players") { ok, data -> message = data } }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Refresh players") }
+                        PixelButton(outlined = true, onClick = { call("/allowlist") { ok, data -> if (ok) allowlistText = data else message = data } }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Load allowlist") }
+                    }
+                    Text(allowlistText, color = Muted, fontSize = 11.sp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PixelButton(onClick = {
+                            call("/allowlist", "POST", JSONObject().put("name", playerName).toString()) { ok, data -> message = data; if (ok) call("/allowlist") { good, result -> if (good) allowlistText = result } }
+                        }, modifier = Modifier.weight(1f), enabled = !busy && playerName.isNotBlank()) { Text("Add allowlist") }
+                        PixelButton(outlined = true, onClick = {
+                            call("/allowlist/${playerName}", "DELETE") { ok, data -> message = data; if (ok) call("/allowlist") { good, result -> if (good) allowlistText = result } }
+                        }, modifier = Modifier.weight(1f), enabled = !busy && playerName.isNotBlank()) { Text("Remove") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PixelButton(outlined = true, onClick = { call("/players/${playerName}/kick", "POST") }, modifier = Modifier.weight(1f), enabled = !busy && playerName.isNotBlank()) { Text("Kick") }
+                        PixelButton(outlined = true, onClick = { call("/players/${playerName}/ban", "POST") }, modifier = Modifier.weight(1f), enabled = !busy && playerName.isNotBlank()) { Text("Ban") }
+                        PixelButton(outlined = true, onClick = { call("/players/${playerName}/pardon", "POST") }, modifier = Modifier.weight(1f), enabled = !busy && playerName.isNotBlank()) { Text("Pardon") }
+                    }
+                }
+            }
+
+            PixelPanel {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("WORLD BACKUPS", color = Gold, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        PixelButton(onClick = { call("/backups", "POST") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Create backup") }
+                        PixelButton(outlined = true, onClick = { call("/backups") { ok, data -> if (ok) backupsText = data else message = data } }, modifier = Modifier.weight(1f), enabled = !busy) { Text("List backups") }
+                    }
+                    Text(backupsText, color = Muted, fontSize = 11.sp)
+                    OutlinedTextField(restoreTarget, { restoreTarget = it }, label = { Text("Backup filename to restore") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    PixelButton(onClick = { showRestoreConfirm = true }, modifier = Modifier.fillMaxWidth(), enabled = !busy && restoreTarget.startsWith("world-") && restoreTarget.endsWith(".zip"), containerColor = Color(0xFF743D42)) { Text("Restore selected backup") }
+                }
+            }
+
+            PixelPanel {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("ADD-ONS", color = Gold, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        PixelButton(onClick = { addonPicker.launch("*/*") }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Upload .mcpack / .mcaddon") }
+                        PixelButton(outlined = true, onClick = { call("/addons") { ok, data -> if (ok) addonsText = data else message = data } }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Refresh packs") }
+                    }
+                    Text(addonsText, color = Muted, fontSize = 11.sp)
+                }
+            }
+
+            PixelPanel {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("GAME MODE", color = Gold, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -300,6 +486,21 @@ private fun BedrockManagerApp() {
             Text(message, color = Muted, fontSize = 12.sp)
             Text("PRIVATE OWNER BUILD • 0.2.0", color = Muted, fontSize = 10.sp)
         }
+    }
+
+    if (showRestoreConfirm) {
+        AlertDialog(
+            onDismissRequest = { showRestoreConfirm = false },
+            title = { Text("Restore world backup?") },
+            text = { Text("This replaces the configured world folder. The Agent creates a safety copy first. The server must be stopped.") },
+            confirmButton = {
+                PixelButton(onClick = {
+                    showRestoreConfirm = false
+                    call("/backups/restore", "POST", JSONObject().put("filename", restoreTarget).put("confirm", true).toString()) { ok, data -> message = data }
+                }) { Text("Confirm restore") }
+            },
+            dismissButton = { PixelButton(outlined = true, onClick = { showRestoreConfirm = false }) { Text("Cancel") } }
+        )
     }
 
     if (showStopConfirm) {
