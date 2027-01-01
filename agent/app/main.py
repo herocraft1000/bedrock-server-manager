@@ -123,11 +123,16 @@ def start_server_process() -> dict:
 
 
 class SettingsUpdate(BaseModel):
-    max_players: int = Field(ge=1, le=100)
-    view_distance: int = Field(ge=5, le=32)
-    tick_distance: int = Field(ge=4, le=12)
+    server_name: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    level_name: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    max_players: Optional[int] = Field(default=None, ge=1, le=100)
+    view_distance: Optional[int] = Field(default=None, ge=5, le=32)
+    tick_distance: Optional[int] = Field(default=None, ge=4, le=12)
+    difficulty: Optional[str] = Field(default=None, pattern="^(peaceful|easy|normal|hard)$")
+    gamemode: Optional[str] = Field(default=None, pattern="^(survival|creative|adventure|spectator)$")
     allow_list: Optional[bool] = None
     online_mode: Optional[bool] = None
+    allow_cheats: Optional[bool] = None
 
 
 class ConsoleCommand(BaseModel):
@@ -162,7 +167,9 @@ def settings(_: None = Depends(authorize)):
     data = read_properties()
     keys = ("server-name", "max-players", "view-distance", "tick-distance",
             "allow-list", "online-mode", "level-name", "difficulty", "gamemode",
-            "allow-cheats")
+            "allow-cheats", "server-port", "server-portv6", "enable-lan-visibility",
+            "default-player-permission-level", "texturepack-required", "max-threads",
+            "compression-threshold", "compression-algorithm", "player-idle-timeout")
     return {key: data.get(key) for key in keys}
 
 
@@ -171,18 +178,34 @@ def update_settings(body: SettingsUpdate, _: None = Depends(authorize)):
     running, _, _ = any_server_running()
     if running:
         raise HTTPException(status_code=409, detail="Stop the server before changing server.properties")
-    values = {
-        "max-players": str(body.max_players),
-        "view-distance": str(body.view_distance),
-        "tick-distance": str(body.tick_distance),
+    mapping = {
+        "server_name": "server-name",
+        "level_name": "level-name",
+        "max_players": "max-players",
+        "view_distance": "view-distance",
+        "tick_distance": "tick-distance",
+        "difficulty": "difficulty",
+        "gamemode": "gamemode",
+        "allow_list": "allow-list",
+        "online_mode": "online-mode",
+        "allow_cheats": "allow-cheats",
     }
-    if body.allow_list is not None:
-        values["allow-list"] = str(body.allow_list).lower()
-    if body.online_mode is not None:
-        values["online-mode"] = str(body.online_mode).lower()
+    supplied = body.model_dump(exclude_none=True)
+    if not supplied:
+        raise HTTPException(status_code=400, detail="No settings were supplied")
+    values = {}
+    for field, value in supplied.items():
+        if field in {"server_name", "level_name"}:
+            value = value.strip()
+            if not value or any(ch in value for ch in "\\r\\n=\\x00"):
+                raise HTTPException(status_code=400, detail=f"Invalid value for {field}")
+        if isinstance(value, bool):
+            value = str(value).lower()
+        else:
+            value = str(value)
+        values[mapping[field]] = value
     write_properties(values)
     return {"saved": True, "restart_required": True, "updated": values}
-
 
 @APP.post("/server/start")
 def start_server(_: None = Depends(authorize)):
