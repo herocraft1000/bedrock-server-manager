@@ -140,7 +140,7 @@ def players():
     lines = main.LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-120:]
     matches = [line for line in lines if "players online" in line.lower() or "There are " in line]
     latest = matches[-1] if matches else None
-    count_match = re.search(r"(\\d+)\\s*/\\s*(\\d+)", latest or "")
+    count_match = re.search(r"(\d+)\s*/\s*(\d+)", latest or "")
     online_players = []
     if latest and ":" in latest:
         names = latest.split(":", 1)[1].strip()
