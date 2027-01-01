@@ -28,4 +28,4 @@ jobs:
         run: python -m compileall -q app
       - name: Run tests
         working-directory: agent
-        run: pytest -q
+        run: PYTHONPATH=. pytest -q
