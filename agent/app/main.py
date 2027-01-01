@@ -243,3 +243,8 @@ def logs(lines: int = 100, _: None = Depends(authorize)):
     if not LOG_PATH.exists():
         return {"lines": []}
     return {"lines": LOG_PATH.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:]}
+
+
+# Extended owner-only management endpoints.
+from .features import router as features_router
+APP.include_router(features_router, dependencies=[Depends(authorize)])
