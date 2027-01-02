@@ -6,6 +6,7 @@ const path = require("node:path");
 const { startBridge } = require("../dist-electron/bridge.js");
 
 const token = "a".repeat(64);
+let bridgeUrl;
 const originalLocalAppData = process.env.LOCALAPPDATA;
 let tempRoot;
 let server;
@@ -28,15 +29,17 @@ test("local bridge rejects missing token and disallowed origins", async () => {
       return { attached: false, sent: false };
     }
   });
+  const address = server.address();
+  bridgeUrl = `http://127.0.0.1:${address.port}`;
 
-  const unauthorized = await fetch("http://127.0.0.1:47831/api/share", {
+  const unauthorized = await fetch(`${bridgeUrl}/api/share`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({})
   });
   assert.equal(unauthorized.status, 401);
 
-  const blockedOrigin = await fetch("http://127.0.0.1:47831/api/share", {
+  const blockedOrigin = await fetch(`${bridgeUrl}/api/share`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -52,7 +55,7 @@ test("local bridge rejects missing token and disallowed origins", async () => {
 test("local bridge accepts valid PDF, uses unique file names, and never sends", async () => {
   const pdfBytes = Buffer.from("%PDF-1.7\nTest invoice content\n%%EOF", "ascii");
   const pdf = pdfBytes.toString("base64");
-  const makeRequest = (origin = "https://rent-lean-flow-pro.base44.app") => fetch("http://127.0.0.1:47831/api/share", {
+  const makeRequest = (origin = "https://rent-lean-flow-pro.base44.app") => fetch(`${bridgeUrl}/api/share`, {
     method: "POST",
     headers: {
       "content-type": "application/json",
