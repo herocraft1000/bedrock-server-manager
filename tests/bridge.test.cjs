@@ -31,6 +31,9 @@ test("local bridge rejects missing token and disallowed origins", async () => {
   });
   const address = server.address();
   bridgeUrl = `http://127.0.0.1:${address.port}`;
+  const health = await fetch(`${bridgeUrl}/api/health`);
+  assert.equal(health.status, 200);
+  assert.equal((await health.json()).port, address.port);
 
   const unauthorized = await fetch(`${bridgeUrl}/api/share`, {
     method: "POST",
@@ -91,7 +94,7 @@ test("local bridge rejects non-PDF payloads and invalid international phone valu
   };
   const pdf = Buffer.from("%PDF-1.7\\nValid document\\n%%EOF", "ascii").toString("base64");
 
-  const invalidMime = await fetch("http://127.0.0.1:47831/api/share", {
+  const invalidMime = await fetch(`${bridgeUrl}/api/share`, {
     method: "POST",
     headers,
     body: JSON.stringify({
