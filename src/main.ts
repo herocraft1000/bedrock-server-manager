@@ -24,10 +24,9 @@ root.innerHTML = `<main class="shell">
     <div id="browser-wrap"><label for="browser">Browser</label><select id="browser"><option value="chrome">Google Chrome</option><option value="edge">Microsoft Edge</option></select></div>
     <label class="check"><input type="checkbox" id="launch"> Start helper when Windows starts</label><button id="save">Save settings</button>
   </section>
-  <section class="panel"><div class="heading"><div><h2>Rental system connection</h2><p>Use these values in the rental app integration.</p></div><label class="secure">TOKEN PROTECTED</label></div>
-    <div class="detail"><span>Bridge address</span><code id="bridge"></code><button data-copy="bridge">Copy</button></div>
+  <section class="panel"><div class="heading"><div><h2>Rental system connection</h2><p>Connection address and network settings are detected automatically.</p></div><label class="secure">TOKEN PROTECTED</label></div>
     <div class="detail"><span>Installation token</span><code id="token"></code><button data-copy="token">Copy</button></div>
-    <p class="hint">Keep this token private. It is encrypted on this computer and authorizes local sharing requests.</p>
+    <p class="hint">Keep this token private. It is encrypted on this computer. The rental system discovers the local connection automatically.</p>
   </section>
   <section id="result" class="result" hidden><strong>Latest activity</strong><p></p></section>
   <footer>Local to this Windows computer · Employee review required · Never auto-sends</footer>
@@ -46,7 +45,6 @@ mode.addEventListener("change", () => {
 
 async function initialize() {
   const info = await window.rentalHelper.getSettings();
-  document.querySelector("#bridge")!.textContent = info.bridgeUrl;
   document.querySelector("#token")!.textContent = info.token;
   mode.value = info.preferences.setupCompleted ? info.preferences.mode : "";
   browser.value = info.preferences.browser;
