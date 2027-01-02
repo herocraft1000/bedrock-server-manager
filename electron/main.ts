@@ -1,6 +1,7 @@
-import { app, BrowserWindow, ipcMain, clipboard, shell, safeStorage } from "electron";
+import { app, BrowserWindow, ipcMain, clipboard, shell, safeStorage, dialog } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { startBridge } from "./bridge";
 import { prepareWhatsAppShare } from "./whatsapp";
@@ -90,9 +91,10 @@ function createWindow() {
   });
 
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  const packagedRendererUrl = pathToFileURL(path.join(__dirname, "../dist/index.html")).href;
   win.webContents.on("will-navigate", (event, navigationUrl) => {
     const allowed = app.isPackaged
-      ? navigationUrl.startsWith("file://")
+      ? navigationUrl.startsWith(packagedRendererUrl)
       : navigationUrl.startsWith("http://127.0.0.1:5173/");
     if (!allowed) event.preventDefault();
   });
@@ -149,10 +151,8 @@ app.whenReady().then(async () => {
 }).catch(error => {
   const message = error instanceof Error ? error.message : "Application startup failed.";
   app.whenReady().then(() => {
-    const errorWindow = new BrowserWindow({ width: 620, height: 260, autoHideMenuBar: true });
-    void errorWindow.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(
-      `<meta charset="utf-8"><body style="font:16px Segoe UI;padding:32px;background:#0b1220;color:#fff"><h2>Rental WhatsApp Helper could not start</h2><p>${message.replace(/[&<>"]/g, "")}</p></body>`
-    ));
+    dialog.showErrorBox("Rental WhatsApp Helper could not start", message);
+    app.quit();
   });
 });
 
