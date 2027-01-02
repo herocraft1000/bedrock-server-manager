@@ -17,6 +17,7 @@ type PreferenceInput = Partial<Preferences>;
 let win: BrowserWindow | null = null;
 let bridgeServer: Awaited<ReturnType<typeof startBridge>> | null = null;
 let bridgeToken = "";
+let bridgePort = 0;
 const preferencesPath = () => path.join(app.getPath("userData"), "preferences.json");
 const tokenPath = () => path.join(app.getPath("userData"), "bridge-token.enc");
 
@@ -114,7 +115,7 @@ app.whenReady().then(async () => {
   ipcMain.handle("settings:get", async event => {
     assertTrustedRenderer(event);
     const preferences = await readPreferences();
-    return { token: bridgeToken, bridgeUrl: "http://127.0.0.1:47831", preferences };
+    return { token: bridgeToken, bridgeUrl: `http://127.0.0.1:${bridgePort}`, preferences };
   });
 
   ipcMain.handle("settings:save", async (event, value: unknown) => {
@@ -144,10 +145,14 @@ app.whenReady().then(async () => {
     }
   });
 
+  const bridgeAddress = bridgeServer.address();
+  if (!bridgeAddress || typeof bridgeAddress === "string") throw new Error("Unable to determine local bridge port.");
+  bridgePort = bridgeAddress.port;
+
   if (app.commandLine.hasSwitch("smoke-test")) {
     const persistedToken = await loadOrCreateBridgeToken();
     if (persistedToken !== bridgeToken) throw new Error("Encrypted bridge token did not persist across launches.");
-    const health = await fetch("http://127.0.0.1:47831/api/health");
+    const health = await fetch(`http://127.0.0.1:${bridgePort}/api/health`);
     if (!health.ok) throw new Error(`Local bridge health check failed: HTTP ${health.status}`);
     console.log("SMOKE_TEST_OK: encrypted token persisted and local bridge responded.");
     bridgeServer.close();
