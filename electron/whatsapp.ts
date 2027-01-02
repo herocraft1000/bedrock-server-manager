@@ -92,11 +92,9 @@ async function attachDocumentAndVerify(page: Page, filePath: string, fileName: s
   await fileInput.waitFor({ state: "attached", timeout: 10_000 });
   await fileInput.setInputFiles(filePath);
 
-  // Do not treat file-input success as attachment success; verify the preview filename.
-  await page.getByText(fileName, { exact: false }).last().waitFor({
-    state: "visible",
-    timeout: 25_000
-  });
+  // Verify the file name inside WhatsApp's attachment-preview dialog, not in chat history.
+  const previewDialog = page.locator('[role="dialog"]').filter({ hasText: fileName }).last();
+  await previewDialog.waitFor({ state: "visible", timeout: 25_000 });
 }
 
 export async function prepareWhatsAppShare(
