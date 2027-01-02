@@ -13,7 +13,10 @@ Windows companion for the Rental Management system. Receives a PDF and the custo
 
 ## Local bridge and file safety
 
-- The HTTP bridge binds only to `127.0.0.1:47831`; it is not exposed to the local network.
+- The HTTP bridge automatically selects the first available port in the local range `47831–47860`, binds only to `127.0.0.1`, and is not exposed to the local network.
+- The rental app discovers the active bridge by checking the health endpoint across that local port range; employees never enter or copy a bridge address.
+- Closing the helper window hides it in the Windows notification area. The bridge remains active until the employee chooses Quit from the tray menu.
+- A single-instance lock prevents a second helper process from starting another bridge.
 - Every share request requires a per-installation token. The token is encrypted with Windows OS-backed secure storage and remains stable between launches.
 - CORS is restricted to the rental app origin and the local development origin.
 - Only valid PDF files up to 20 MB and international phone numbers are accepted.
@@ -32,7 +35,7 @@ npm test
 npm run dist
 ```
 
-The GitHub Actions workflow generates and commits the npm lockfile, runs the dependency audit, type checks, bridge regression tests, builds the NSIS installer, installs it silently on a Windows runner, and runs a startup/secure-storage/local-bridge smoke test.
+The GitHub Actions workflow generates and commits the npm lockfile, runs the dependency audit, type checks, bridge regression tests (including dynamic port selection), builds the NSIS installer, installs it silently on a Windows runner, and runs a startup/secure-storage/local-bridge smoke test.
 
 ## Important limitations
 
