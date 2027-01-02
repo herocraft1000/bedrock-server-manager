@@ -70,7 +70,7 @@ export async function startBridge(opts: {
     }
     if (origin) {
       res.setHeader("Access-Control-Allow-Origin", origin);
-      res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Content-Type, X-Bridge-Token");
       res.setHeader("Access-Control-Allow-Private-Network", "true");
       res.setHeader("Vary", "Origin");
