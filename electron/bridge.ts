@@ -160,6 +160,14 @@ export async function startBridge(opts: {
         fileBase64: "",
         filePath
       });
+      if (isRecord(result) && result.mode === "not-configured") {
+        await fs.rm(requestDirectory, { recursive: true, force: true });
+        res.status(409).json({
+          ok: false,
+          error: typeof result.message === "string" ? result.message : "Complete WhatsApp setup before sharing."
+        });
+        return;
+      }
       res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, result });
     } catch (error) {
