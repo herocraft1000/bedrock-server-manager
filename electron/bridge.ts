@@ -25,7 +25,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function normalizePhone(value: unknown): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string" || !/^[+()\d\s.-]+$/.test(value)) return null;
   let phone = value.replace(/[^\d]/g, "");
   if (phone.startsWith("00")) phone = phone.slice(2);
   return /^\d{8,15}$/.test(phone) ? phone : null;
