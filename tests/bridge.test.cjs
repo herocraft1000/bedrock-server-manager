@@ -52,12 +52,12 @@ test("local bridge rejects missing token and disallowed origins", async () => {
 test("local bridge accepts valid PDF, uses unique file names, and never sends", async () => {
   const pdfBytes = Buffer.from("%PDF-1.7\nTest invoice content\n%%EOF", "ascii");
   const pdf = pdfBytes.toString("base64");
-  const makeRequest = () => fetch("http://127.0.0.1:47831/api/share", {
+  const makeRequest = (origin = "https://rent-lean-flow-pro.base44.app") => fetch("http://127.0.0.1:47831/api/share", {
     method: "POST",
     headers: {
       "content-type": "application/json",
       "x-bridge-token": token,
-      origin: "https://rent-lean-flow-pro.base44.app"
+      origin
     },
     body: JSON.stringify({
       phone: "+966500000000",
@@ -72,7 +72,7 @@ test("local bridge accepts valid PDF, uses unique file names, and never sends", 
   const firstBody = await first.json();
   assert.equal(firstBody.ok, true);
   assert.equal(firstBody.result.sent, false);
-  const second = await makeRequest();
+  const second = await makeRequest("https://app.base44.com");
   assert.equal(second.status, 200);
   assert.equal(received.length, 2);
   assert.notEqual(received[0].filePath, received[1].filePath);
@@ -104,7 +104,7 @@ test("local bridge rejects non-PDF payloads and invalid international phone valu
     method: "POST",
     headers,
     body: JSON.stringify({
-      phone: "123",
+      phone: "abc+966500000000",
       fileName: "bad.pdf",
       mimeType: "application/pdf",
       fileBase64: pdf
