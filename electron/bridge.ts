@@ -16,6 +16,7 @@ type SharePayload = Payload & { filePath: string };
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
 const ALLOWED_ORIGINS = new Set([
   "https://rent-lean-flow-pro.base44.app",
+  "https://app.base44.com",
   "http://127.0.0.1:5173"
 ]);
 
