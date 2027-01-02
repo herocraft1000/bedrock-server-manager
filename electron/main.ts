@@ -144,16 +144,33 @@ app.whenReady().then(async () => {
     }
   });
 
+  if (app.commandLine.hasSwitch("smoke-test")) {
+    const persistedToken = await loadOrCreateBridgeToken();
+    if (persistedToken !== bridgeToken) throw new Error("Encrypted bridge token did not persist across launches.");
+    const health = await fetch("http://127.0.0.1:47831/api/health");
+    if (!health.ok) throw new Error(`Local bridge health check failed: HTTP ${health.status}`);
+    console.log("SMOKE_TEST_OK: encrypted token persisted and local bridge responded.");
+    bridgeServer.close();
+    bridgeServer = null;
+    app.quit();
+    return;
+  }
+
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 }).catch(error => {
   const message = error instanceof Error ? error.message : "Application startup failed.";
-  app.whenReady().then(() => {
-    dialog.showErrorBox("Rental WhatsApp Helper could not start", message);
-    app.quit();
-  });
+  if (app.commandLine.hasSwitch("smoke-test")) {
+    console.error(message);
+    app.exit(1);
+  } else {
+    app.whenReady().then(() => {
+      dialog.showErrorBox("Rental WhatsApp Helper could not start", message);
+      app.quit();
+    });
+  }
 });
 
 app.on("before-quit", () => {
