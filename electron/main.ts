@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, clipboard, shell, safeStorage, dialog } from "electron";
+import { app, BrowserWindow, ipcMain, clipboard, shell, safeStorage, dialog, Tray, Menu } from "electron";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -18,6 +18,10 @@ let win: BrowserWindow | null = null;
 let bridgeServer: Awaited<ReturnType<typeof startBridge>> | null = null;
 let bridgeToken = "";
 let bridgePort = 0;
+let tray: Tray | null = null;
+let isQuitting = false;
+const hasSingleInstance = app.requestSingleInstanceLock();
+if (!hasSingleInstance) app.quit();
 const preferencesPath = () => path.join(app.getPath("userData"), "preferences.json");
 const tokenPath = () => path.join(app.getPath("userData"), "bridge-token.enc");
 
@@ -106,8 +110,13 @@ function createWindow() {
     void win.loadFile(path.join(__dirname, "../dist/index.html"));
   }
 
+  win.on("close", event => {
+    if (!isQuitting) { event.preventDefault(); win?.hide(); }
+  });
   win.on("closed", () => { win = null; });
 }
+
+app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 
 app.whenReady().then(async () => {
   bridgeToken = await loadOrCreateBridgeToken();
@@ -161,6 +170,14 @@ app.whenReady().then(async () => {
     return;
   }
 
+  tray = new Tray(await app.getFileIcon(process.execPath, { size: "small" }));
+  tray.setToolTip("Rental WhatsApp Helper - running in background");
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: "Open Rental WhatsApp Helper", click: () => { if (!win) createWindow(); else { win.show(); win.focus(); } } },
+    { type: "separator" },
+    { label: "Quit", click: () => { isQuitting = true; app.quit(); } }
+  ]));
+  tray.on("double-click", () => { if (!win) createWindow(); else { win.show(); win.focus(); } });
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -179,11 +196,14 @@ app.whenReady().then(async () => {
 });
 
 app.on("before-quit", () => {
+  isQuitting = true;
+  tray?.destroy();
+  tray = null;
   bridgeServer?.close();
   bridgeServer = null;
   void closeWhatsAppContext();
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // Keep the local bridge alive in the Windows notification area until Quit is selected.
 });
