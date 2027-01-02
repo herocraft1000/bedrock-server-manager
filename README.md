@@ -1,18 +1,41 @@
 # Rental WhatsApp Helper
 
-Windows companion for the Rental Management system. Receives a PDF and customer phone number, opens the WhatsApp conversation, and prepares the document for employee review. It never presses Send.
+Windows companion for the Rental Management system. Receives a PDF and the customer's international phone number, opens the matching WhatsApp chat, and prepares the document for employee review. It never presses Send.
 
-## Prototype behavior
-- Electron desktop app for Windows.
-- Local HTTP bridge bound to 127.0.0.1 with a per-installation token.
-- WhatsApp Web mode attempts PDF attachment through an installed Chrome/Edge profile.
-- WhatsApp Desktop mode opens the chat and provides a manual-attach fallback; Desktop has no supported public API for automatic file attachment.
-- Employee always reviews and sends manually.
+## How it works
 
-## Development
-Requires Windows 10/11 and Node.js 20+.
+- First launch asks the employee to choose WhatsApp Web or WhatsApp Desktop. For Web, choose Chrome or Edge. The choice is saved locally and can be changed later.
+- WhatsApp Web opens a dedicated persistent browser profile stored by the helper. Sign in to WhatsApp Web once in that window; the helper reuses the same profile for later requests.
+- The helper attempts to attach the PDF through the WhatsApp Web interface and reports success only after it detects the filename in the chat preview.
+- If the attachment cannot be confirmed, the browser remains open, the PDF path is copied, and the employee can attach it manually.
+- WhatsApp Desktop opens the customer chat through the Windows default WhatsApp handler. PDF attachment remains manual in Desktop mode.
+- The employee always reviews the recipient and PDF and presses Send manually.
 
-    npm install
-    npm run dev
+## Local bridge and file safety
 
-Build with `npm run dist`. The app Settings screen shows the local bridge URL and token. Never expose the bridge beyond loopback or share the token.
+- The HTTP bridge binds only to `127.0.0.1:47831`; it is not exposed to the local network.
+- Every share request requires a per-installation token. The token is encrypted with Windows OS-backed secure storage and remains stable between launches.
+- CORS is restricted to the rental app origin and the local development origin.
+- Only valid PDF files up to 20 MB and international phone numbers are accepted.
+- Each incoming PDF is stored in a unique request folder, preserving the original invoice filename and preventing same-name files from overwriting each other.
+- Old helper-created request folders are cleaned up after 48 hours on the next incoming share request.
+
+## Windows build
+
+Requires Node.js 22.12+.
+
+```powershell
+npm ci
+npm run typecheck
+npm run build
+npm test
+npm run dist
+```
+
+The GitHub Actions workflow generates and commits the npm lockfile, runs the dependency audit, type checks, bridge regression tests, builds the NSIS installer, installs it silently on a Windows runner, and runs a startup/secure-storage/local-bridge smoke test.
+
+## Important limitations
+
+- WhatsApp Desktop does not expose a supported public API for attaching documents; this mode uses a manual-attachment fallback.
+- WhatsApp Web's interface can change. When the helper cannot positively verify the PDF preview, it does not claim that the file is attached.
+- The installer is not code-signed. Windows may show an unknown-publisher warning until the application is signed with a trusted code-signing certificate.
