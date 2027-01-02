@@ -9,6 +9,9 @@ type Preferences = {
   setupCompleted?: boolean;
 };
 
+let activeContext: BrowserContext | null = null;
+let activeExecutable = "";
+
 async function browserPath(which: "chrome" | "edge"): Promise<string | undefined> {
   const roots = [
     process.env["PROGRAMFILES"],
@@ -38,6 +41,37 @@ async function browserPath(which: "chrome" | "edge"): Promise<string | undefined
   return undefined;
 }
 
+async function getBrowserContext(executable: string, profilePath: string): Promise<BrowserContext> {
+  if (activeContext && activeExecutable === executable) return activeContext;
+
+  if (activeContext) {
+    await activeContext.close().catch(() => undefined);
+    activeContext = null;
+    activeExecutable = "";
+  }
+
+  const context = await chromium.launchPersistentContext(profilePath, {
+    executablePath: executable,
+    headless: false
+  });
+  activeContext = context;
+  activeExecutable = executable;
+  context.on("close", () => {
+    if (activeContext === context) {
+      activeContext = null;
+      activeExecutable = "";
+    }
+  });
+  return context;
+}
+
+export async function closeWhatsAppContext(): Promise<void> {
+  const context = activeContext;
+  activeContext = null;
+  activeExecutable = "";
+  await context?.close().catch(() => undefined);
+}
+
 async function waitForWhatsAppReady(page: Page): Promise<void> {
   await page.locator("#main").waitFor({ state: "visible", timeout: 90_000 });
   await page.locator("#main").locator("footer").waitFor({ state: "visible", timeout: 30_000 });
@@ -58,7 +92,7 @@ async function attachDocumentAndVerify(page: Page, filePath: string, fileName: s
   await fileInput.waitFor({ state: "attached", timeout: 10_000 });
   await fileInput.setInputFiles(filePath);
 
-  // A file input accepting a path is not proof of attachment. Confirm the preview filename.
+  // Do not treat file-input success as attachment success; verify the preview filename.
   await page.getByText(fileName, { exact: false }).last().waitFor({
     state: "visible",
     timeout: 25_000
@@ -90,12 +124,8 @@ export async function prepareWhatsAppShare(
   if (prefs.mode !== "desktop") {
     const executable = await browserPath(prefs.browser === "edge" ? "edge" : "chrome");
     if (executable) {
-      let context: BrowserContext | undefined;
       try {
-        context = await chromium.launchPersistentContext(
-          path.join(deps.appPath, "wa-profile"),
-          { executablePath: executable, headless: false }
-        );
+        const context = await getBrowserContext(executable, path.join(deps.appPath, "wa-profile"));
         const page = context.pages()[0] || await context.newPage();
         await page.goto(
           `https://web.whatsapp.com/send?phone=${encodeURIComponent(payload.phone)}`,
