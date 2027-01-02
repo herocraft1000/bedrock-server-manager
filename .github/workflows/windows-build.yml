@@ -46,6 +46,12 @@ jobs:
       - name: Type check
         run: npm run typecheck
 
+      - name: Compile app for bridge tests
+        run: npm run build
+
+      - name: Bridge regression tests
+        run: npm test
+
       - name: Build Windows installer
         run: npm run dist
 
