@@ -32,18 +32,26 @@ function normalizePhone(value: unknown): string | null {
 
 function safeFileName(value: unknown): string {
   const raw = typeof value === "string" ? value : "rental-document.pdf";
-  const base = path.basename(raw).replace(/[^\w.()-]/g, "_").slice(0, 100);
-  return base.toLowerCase().endsWith(".pdf") ? base : "rental-document.pdf";
+  let base = path.basename(raw)
+    .replace(/[<>:"/\\|?*\x00-\x1F]/g, "_")
+    .replace(/[. ]+$/g, "")
+    .slice(0, 100);
+  if (!base || base === "." || base === "..") base = "rental-document.pdf";
+  if (!base.toLowerCase().endsWith(".pdf")) base = "rental-document.pdf";
+  if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(base)) base = `_${base}`;
+  return base;
 }
 
 async function cleanOldOutboxFiles(directory: string): Promise<void> {
   const entries = await fs.readdir(directory, { withFileTypes: true }).catch(() => []);
   const cutoff = Date.now() - 48 * 60 * 60 * 1000;
   await Promise.all(entries.map(async entry => {
-    if (!entry.isFile() || !entry.name.startsWith("share-")) return;
+    if ((!entry.isFile() && !entry.isDirectory()) || !entry.name.startsWith("share-")) return;
     const target = path.join(directory, entry.name);
     const stat = await fs.stat(target).catch(() => null);
-    if (stat && stat.mtimeMs < cutoff) await fs.unlink(target).catch(() => undefined);
+    if (stat && stat.mtimeMs < cutoff) {
+      await fs.rm(target, { recursive: entry.isDirectory(), force: true }).catch(() => undefined);
+    }
   }));
 }
 
@@ -80,7 +88,7 @@ export async function startBridge(opts: {
     const key = req.socket.remoteAddress || "local";
     const now = Date.now();
     const recent = (requestTimes.get(key) || []).filter(time => now - time < 60_000);
-    if (recent.length >= 12) {
+    if (recent.length >= 120) {
       res.status(429).json({ error: "Too many requests. Try again shortly." });
       return;
     }
@@ -138,8 +146,10 @@ export async function startBridge(opts: {
       await fs.mkdir(directory, { recursive: true });
       await cleanOldOutboxFiles(directory);
 
-      const uniqueName = `share-${Date.now()}-${randomUUID()}-${fileName}`;
-      const filePath = path.join(directory, uniqueName);
+      // Keep the customer-facing file name clean while isolating every request in its own folder.
+      const requestDirectory = path.join(directory, `share-${Date.now()}-${randomUUID()}`);
+      await fs.mkdir(requestDirectory, { recursive: false });
+      const filePath = path.join(requestDirectory, fileName);
       await fs.writeFile(filePath, bytes, { flag: "wx", mode: 0o600 });
 
       const result = await opts.onShare({
