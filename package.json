@@ -9,7 +9,7 @@
     "build": "tsc -p tsconfig.electron.json && vite build",
     "dist": "npm run build && electron-builder --win nsis --publish never",
     "typecheck": "tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.renderer.json",
-    "audit": "npm audit --audit-level=high",
+    "audit": "npm audit --audit-level=moderate",
     "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
@@ -44,5 +44,10 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true
     }
+  },
+  "overrides": {
+    "minimatch": "11.0.8",
+    "semver": "7.8.6",
+    "tar": "8.2.3"
   }
 }
