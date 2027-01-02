@@ -128,21 +128,6 @@ app.whenReady().then(async () => {
     return safe;
   });
 
-  ipcMain.handle("share:prepare", async (event, value: unknown) => {
-    assertTrustedRenderer(event);
-    if (!value || typeof value !== "object") throw new Error("Invalid share request.");
-    const payload = value as { phone?: unknown; filePath?: unknown; fileName?: unknown };
-    if (typeof payload.phone !== "string" || typeof payload.filePath !== "string" ||
-        typeof payload.fileName !== "string" || !path.isAbsolute(payload.filePath)) {
-      throw new Error("Invalid share request.");
-    }
-    return prepareWhatsAppShare({
-      phone: payload.phone,
-      filePath: payload.filePath,
-      fileName: path.basename(payload.fileName)
-    }, { clipboard, shell, appPath: app.getPath("userData") });
-  });
-
   bridgeServer = await startBridge({
     token: bridgeToken,
     onShare: async payload => {
