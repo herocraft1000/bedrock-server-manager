@@ -119,6 +119,7 @@ function createWindow() {
 app.on("second-instance", () => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); } });
 
 app.whenReady().then(async () => {
+  if (!hasSingleInstance) return;
   bridgeToken = await loadOrCreateBridgeToken();
 
   ipcMain.handle("settings:get", async event => {
