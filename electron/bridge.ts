@@ -14,6 +14,7 @@ type Payload = {
 type SharePayload = Payload & { filePath: string };
 
 const MAX_PDF_BYTES = 20 * 1024 * 1024;
+export const BRIDGE_PORT_RANGE = { start: 47831, end: 47860 };
 const ALLOWED_ORIGINS = new Set([
   "https://rent-lean-flow-pro.base44.app",
   "https://app.base44.com",
@@ -98,14 +99,15 @@ export async function startBridge(opts: {
     next();
   });
 
+  let activePort = 0;
   api.get("/api/health", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    res.json({ ok: true, app: "Rental WhatsApp Helper" });
+    res.json({ ok: true, app: "Rental WhatsApp Helper", port: activePort });
   });
 
   api.post("/api/share", async (req: Request, res: Response) => {
     try {
-      if (req.headers.host !== "127.0.0.1:47831") {
+      if (req.headers.host !== `127.0.0.1:${activePort}`) {
         res.sendStatus(403);
         return;
       }
@@ -186,8 +188,30 @@ export async function startBridge(opts: {
   server.headersTimeout = 10_000;
   server.keepAliveTimeout = 5_000;
   await new Promise<void>((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(47831, "127.0.0.1", resolve);
+    let candidate = BRIDGE_PORT_RANGE.start;
+    const tryNextPort = () => {
+      if (candidate > BRIDGE_PORT_RANGE.end) {
+        reject(new Error("No available local bridge port was found. Close another Rental WhatsApp Helper instance and retry."));
+        return;
+      }
+      const port = candidate++;
+      const onError = (error: NodeJS.ErrnoException) => {
+        server.removeListener("listening", onListening);
+        if (error.code === "EADDRINUSE" || error.code === "EACCES") tryNextPort();
+        else reject(error);
+      };
+      const onListening = () => {
+        server.removeListener("error", onError);
+        const address = server.address();
+        if (!address || typeof address === "string") { reject(new Error("Unable to determine local bridge port.")); return; }
+        activePort = address.port;
+        resolve();
+      };
+      server.once("error", onError);
+      server.once("listening", onListening);
+      server.listen(port, "127.0.0.1");
+    };
+    tryNextPort();
   });
   return server;
 }
