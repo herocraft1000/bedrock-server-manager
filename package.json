@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.renderer.json"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "playwright-core": "^1.50.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.0",
@@ -20,7 +21,6 @@
     "concurrently": "^9.1.2",
     "electron": "^34.2.0",
     "electron-builder": "^25.1.8",
-    "playwright-core": "^1.50.1",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
     "wait-on": "^8.0.2"
@@ -28,6 +28,9 @@
   "build": {
     "appId": "com.rental.whatsapphelper",
     "productName": "Rental WhatsApp Helper",
+    "directories": {
+      "output": "release"
+    },
     "files": [
       "dist/**/*",
       "dist-electron/**/*",
