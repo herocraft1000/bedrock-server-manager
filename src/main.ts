@@ -43,6 +43,7 @@ mode.addEventListener("change", () => {
   browserWrap.hidden = mode.value !== "web";
 });
 
+async function initialize() {
 const info = await window.rentalHelper.getSettings();
 document.querySelector("#bridge")!.textContent = info.bridgeUrl;
 document.querySelector("#token")!.textContent = info.token;
@@ -72,4 +73,14 @@ document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach(button => {
 window.rentalHelper.onShareResult(result => {
   resultBox.hidden = false;
   resultBox.querySelector("p")!.textContent = result.message || "A share request was received.";
+});
+
+}
+
+void initialize().catch(error => {
+  const box = document.querySelector<HTMLDivElement>("#result");
+  if (box) {
+    box.hidden = false;
+    box.querySelector("p")!.textContent = error instanceof Error ? error.message : "Unable to initialize the helper.";
+  }
 });
