@@ -1,29 +1,29 @@
 {
   "name": "rental-whatsapp-helper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Windows companion for preparing rental PDFs in WhatsApp",
   "main": "dist-electron/main.js",
   "scripts": {
-    "dev": "concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && electron .\"",
+    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "build": "tsc -p tsconfig.electron.json && vite build",
     "dist": "npm run build && electron-builder --win nsis --publish never",
-    "typecheck": "tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.renderer.json"
+    "typecheck": "tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.renderer.json",
+    "audit": "npm audit --audit-level=high"
   },
   "dependencies": {
-    "express": "^4.21.2",
-    "playwright-core": "^1.50.1"
+    "express": "5.3.0",
+    "playwright-core": "1.66.1"
   },
   "devDependencies": {
-    "@types/express": "^5.0.0",
-    "@types/node": "^22.13.4",
-    "@vitejs/plugin-react": "^4.3.4",
-    "concurrently": "^9.1.2",
-    "electron": "^34.2.0",
-    "electron-builder": "^25.1.8",
-    "typescript": "^5.7.3",
-    "vite": "^6.1.0",
-    "wait-on": "^8.0.2"
+    "@types/express": "5.0.6",
+    "@types/node": "22.13.4",
+    "concurrently": "9.1.2",
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "typescript": "5.9.3",
+    "vite": "6.4.6",
+    "wait-on": "8.0.2"
   },
   "build": {
     "appId": "com.rental.whatsapphelper",
