@@ -1,0 +1,2 @@
+import { contextBridge, ipcRenderer } from "electron";
+contextBridge.exposeInMainWorld("rentalHelper",{getSettings:()=>ipcRenderer.invoke("settings:get"),saveSettings:(s:unknown)=>ipcRenderer.invoke("settings:save",s),prepareShare:(p:unknown)=>ipcRenderer.invoke("share:prepare",p),onShareResult:(cb:(r:unknown)=>void)=>{const listener=(_e:Electron.IpcRendererEvent,r:unknown)=>cb(r);ipcRenderer.on("share:result",listener);return()=>ipcRenderer.removeListener("share:result",listener);}});

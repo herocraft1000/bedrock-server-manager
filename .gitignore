@@ -1,21 +1,7 @@
-# Android / Gradle
-.gradle/
-**/build/
-local.properties
-*.iml
-.idea/
-.DS_Store
-
-# Python
-__pycache__/
-*.py[cod]
-.venv/
-venv/
-.pytest_cache/
-
-# Secrets
+node_modules/
+dist/
+dist-electron/
+release/
 .env
 .env.*
-!.env.example
-*.jks
-*.keystore
+*.log
