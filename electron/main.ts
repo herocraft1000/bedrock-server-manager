@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { randomBytes } from "node:crypto";
 import { startBridge } from "./bridge";
-import { prepareWhatsAppShare } from "./whatsapp";
+import { prepareWhatsAppShare, closeWhatsAppContext } from "./whatsapp";
 
 type Preferences = {
   mode: "web" | "desktop";
@@ -159,6 +159,7 @@ app.whenReady().then(async () => {
 app.on("before-quit", () => {
   bridgeServer?.close();
   bridgeServer = null;
+  void closeWhatsAppContext();
 });
 
 app.on("window-all-closed", () => {
