@@ -76,24 +76,40 @@ test("local bridge accepts valid PDF, uses unique file names, and never sends", 
   assert.equal(second.status, 200);
   assert.equal(received.length, 2);
   assert.notEqual(received[0].filePath, received[1].filePath);
+  assert.equal(path.basename(received[0].filePath), "invoice.pdf");
   assert.deepEqual(await fs.readFile(received[0].filePath), pdfBytes);
 });
 
-test("local bridge rejects non-PDF and invalid international phone values", async () => {
-  const response = await fetch("http://127.0.0.1:47831/api/share", {
+test("local bridge rejects non-PDF payloads and invalid international phone values", async () => {
+  const headers = {
+    "content-type": "application/json",
+    "x-bridge-token": token,
+    origin: "https://rent-lean-flow-pro.base44.app"
+  };
+  const pdf = Buffer.from("%PDF-1.7\\nValid document\\n%%EOF", "ascii").toString("base64");
+
+  const invalidMime = await fetch("http://127.0.0.1:47831/api/share", {
     method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-bridge-token": token,
-      origin: "https://rent-lean-flow-pro.base44.app"
-    },
+    headers,
+    body: JSON.stringify({
+      phone: "+966500000000",
+      fileName: "bad.pdf",
+      mimeType: "application/octet-stream",
+      fileBase64: pdf
+    })
+  });
+  assert.equal(invalidMime.status, 415);
+
+  const invalidPhone = await fetch("http://127.0.0.1:47831/api/share", {
+    method: "POST",
+    headers,
     body: JSON.stringify({
       phone: "123",
       fileName: "bad.pdf",
-      mimeType: "application/octet-stream",
-      fileBase64: Buffer.from("not a pdf").toString("base64")
+      mimeType: "application/pdf",
+      fileBase64: pdf
     })
   });
-  assert.equal(response.status, 400);
+  assert.equal(invalidPhone.status, 400);
   assert.equal(received.length, 2);
 });
